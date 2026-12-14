@@ -113,7 +113,6 @@ const B20_OFFICIAL_COMPANY: Readonly<Record<string, string>> = Object.freeze({
   CLSKc: "CleanSpark, Inc.", CRWVc: "CoreWeave, Inc.", HUTc: "Hut 8 Corp.", KSSc: "Kohl's Corporation",
   LCIDc: "Lucid Group, Inc.", MARAc: "MARA Holdings, Inc.", OPENc: "Opendoor Technologies Inc.", RIOTc: "Riot Platforms, Inc.",
   USDEc: "StablecoinX Inc.", VVVc: "Valvoline Inc", WULFc: "TeraWulf Inc.", WWc: "WW International, Inc.", XYZc: "Block, Inc.",
-,
   AALc: "American Airlines Group Inc.",
   ACHRc: "Archer Aviation Inc.",
   ADIc: "Analog Devices, Inc.",
@@ -365,7 +364,6 @@ const WRAPPED_AND_STABLE_ENTRIES: readonly BasePairEntry[] = [
 const TAPE_STOCK_TICKERS = [
   "NVDAc","AAPLc","GOOGLc","METAc","AMZNc","MSFTc","TSLAc","SPCXc","SNDKc","MSTRc",
   "AMDc","ASTSc","AVGOc","BEc","CAKEc","DJTc","DUOLc","GMEc","HIMSc","HTZc","LLYc","MRNAc","MRVLc","MUc","NFLXc","NVAXc","ORCLc","PFEc","PLTRc","PMc","PTONc","PYPLc","QUBTc","RBLXc","RDDTc","SOUNc","TTWOc","WENc",
-,
   "AALc","ACHRc","ADIc","AFRMc","AIc","ALABc","AMATc","AMGNc","AMKRc","ANFc","APLDc","AURc","AXONc","BALLc","BAc","BIIBc","BOOTc","BROSc","CAVAc","CEGc","CELHc","CHWYc","CIENc","CLFc","CLOVc","CMCSAc","COHRc","COMPc","COPc","CORZc","CROXc","CVNAc","DASHc","DDOGc","DELLc","DNUTc","EATc","ELFc","EMRc","ENPHc","FIGRc","FIGc","FIZZc","FLNCc","FLYc","FSLRc","FUNc","Fc","GAPc","GEc","GILDc","GLWc","GLXYc","HOGc","HPEc","HPQc","HYMCc","IBRXc","INFQc","INTUc","IONQc","ISRGc","ITc","KLACc","KODKc","KRMNc","LUNRc","LUVc","LYFTc","MDBc","MNSTc","NDSNc","NEMc","NTLAc","NVTSc","OKLOc","OKTAc","ONc","OUSTc","PATHc","PLNTc","PLUGc","PLc","PRc","PUMPc","PURRc","PZZAc","QBTSc","QNTc","QSc","QXOc","RDWc","REGNc","RGTIc","RKTc","ROKc","RTXc","RUMc","RUNc","RXRXc","SBETc","SBUXc","SGc","SMCIc","SMPLc","SMRc","SNAPc","SRPTc","STZc","SWBIc","TAPc","TEAMc","TEMc","TERc","TGTc","TKRc","TTDc","UAAc","ULTAc","UPSTc","Uc","VKTXc","VOYGc","VRTXc","WOLFc","WOOFc","Wc","YETIc","YUMc","ZBRAc","ZSc"
 ] as const;
 
