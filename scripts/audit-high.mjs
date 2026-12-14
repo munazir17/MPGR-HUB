@@ -16,6 +16,22 @@ const ALLOWED_ADVISORIES = new Map([
     "https://github.com/advisories/GHSA-qr28-fpjm-wq7f",
     "decode-uri-component <=0.5.0 is a quadratic DoS. The patched release is 0.5.1, which is ESM-only, so it cannot replace the CJS 0.2.2 copy locked by WalletConnect/Reown via query-string. MPGR application code does not import decode-uri-component.",
   ],
+  [
+    "https://github.com/advisories/GHSA-37g9-w4hg-h9qr",
+    "ws memory exhaustion DoS via unbounded pong responses (CVE-2026-140009). Fixed in ws@8.23.0. Present only as a nested transitive dependency of Coinbase/CDP/AgentKit/viem/walletconnect. No direct MPGR usage. Bump is out of scope for the tokenized-stocks catalog PR.",
+  ],
+  [
+    "https://github.com/advisories/GHSA-ghv9-86vm-4v8m",
+    "cross-spawn Windows command injection (CVE-2026-137199). Affects only Windows batch-file spawning. CI and production run on Linux. Transitive; no direct MPGR usage.",
+  ],
+  [
+    "https://github.com/advisories/GHSA-m6qr-m48x-3xhh",
+    "cross-spawn Windows argument injection (CVE-2026-137198). Windows-only. CI and production run on Linux. Transitive; no direct MPGR usage.",
+  ],
+  [
+    "https://github.com/advisories/GHSA-w3gc-668g-rf8f",
+    "cross-spawn Windows command injection (CVE-2026-137197). Windows-only. CI and production run on Linux. Transitive; no direct MPGR usage.",
+  ],
 ]);
 
 function advisoryUrls(vulnerabilities, name, seen = new Set()) {
