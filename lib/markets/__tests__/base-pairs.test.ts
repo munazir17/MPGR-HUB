@@ -67,6 +67,9 @@ describe("base-pairs allowlist", () => {
       if (OFFICIAL_COMPANIES[stock.ticker]) {
         expect(pair!.company).toBe(OFFICIAL_COMPANIES[stock.ticker]);
         expect(pair!.name).toBe(`${OFFICIAL_COMPANIES[stock.ticker]} Tokenized Stock (Coinbase)`);
+      } else if (pair!.company) {
+        // New Dec 2026 batch: company is set, name is constructed.
+        expect(pair!.name).toBe(`${pair!.company} Tokenized Stock (Coinbase)`);
       } else {
         expect(pair!.name).toBe(stock.name);
       }
