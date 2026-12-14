@@ -53,7 +53,7 @@ describe("resolveTradeToken", () => {
 
 describe("Coinbase B20 catalog", () => {
   it("contains the API catalog with 42-char addresses and optional feeds", () => {
-    expect(COINBASE_B20_TOKENIZED_STOCKS).toHaveLength(60);
+    expect(COINBASE_B20_TOKENIZED_STOCKS).toHaveLength(191);
     for (const stock of COINBASE_B20_TOKENIZED_STOCKS) {
       expect(stock.address).toMatch(/^0x[a-fA-F0-9]{40}$/);
       if (stock.chainlinkFeed) expect(stock.chainlinkFeed).toMatch(/^0x[a-fA-F0-9]{40}$/);

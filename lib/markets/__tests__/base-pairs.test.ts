@@ -73,18 +73,19 @@ describe("base-pairs allowlist", () => {
     }
   });
 
-  it("marks the 38 issued stocks live, and the published-but-unlaunched ones not tradable", () => {
+  it("marks issued stocks live, and the published-but-unlaunched ones not tradable", () => {
     const b20 = BASE_PAIRS.filter((pair) => pair.kind === "b20-stock");
-    expect(b20.filter((pair) => pair.live).map((pair) => pair.symbol).sort()).toEqual(
-      [
-        "AAPLc", "AMZNc", "GOOGLc", "METAc", "MSFTc", "MSTRc", "NVDAc", "SNDKc", "SPCXc", "TSLAc",
-        "AMDc", "ASTSc", "AVGOc", "BEc", "CAKEc", "DJTc", "DUOLc", "GMEc", "HIMSc", "HTZc",
-        "LLYc", "MRNAc", "MRVLc", "MUc", "NFLXc", "NVAXc", "ORCLc", "PFEc", "PLTRc", "PMc",
-        "PTONc", "PYPLc", "QUBTc", "RBLXc", "RDDTc", "SOUNc", "TTWOc", "WENc",
-      ].sort(),
-    );
-    // Coinbase API snapshot contains 38 issued/live stocks on Base.
-    expect(b20.filter((pair) => pair.live)).toHaveLength(38);
+    const liveSymbols = b20.filter((pair) => pair.live).map((pair) => pair.symbol).sort();
+    const originalLive = [
+      "AAPLc", "AMZNc", "GOOGLc", "METAc", "MSFTc", "MSTRc", "NVDAc", "SNDKc", "SPCXc", "TSLAc",
+      "AMDc", "ASTSc", "AVGOc", "BEc", "CAKEc", "DJTc", "DUOLc", "GMEc", "HIMSc", "HTZc",
+      "LLYc", "MRNAc", "MRVLc", "MUc", "NFLXc", "NVAXc", "ORCLc", "PFEc", "PLTRc", "PMc",
+      "PTONc", "PYPLc", "QUBTc", "RBLXc", "RDDTc", "SOUNc", "TTWOc", "WENc",
+    ];
+    // Original liquid batch remains live; new Dec 2026 batch expanded the set.
+    expect(originalLive.every((t) => liveSymbols.includes(t))).toBe(true);
+    // Coinbase API snapshot + Dec 2026 liquid batch.
+    expect(liveSymbols).toHaveLength(169);
     expect(TAPE_STOCK_PAIRS.every((pair) => pair.live)).toBe(true);
 
     for (const ticker of NOT_YET_LIVE) {
