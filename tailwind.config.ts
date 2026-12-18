@@ -124,7 +124,7 @@ const config: Config = {
         "core-filament": "core-filament 9s linear infinite",
         "glow-pulse": "glow-pulse 3s ease-in-out infinite",
         shine: "shine 3s ease-in-out infinite",
-        "tape-marquee": "marquee 96s linear infinite",
+        "tape-marquee": "marquee 192s linear infinite",
         "tape-marquee-fast": "marquee 64s linear infinite",
       },
     },
