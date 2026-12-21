@@ -193,6 +193,43 @@ export function buildTapePaymentRequiredBody(
       maxTimeoutSeconds: requirement.maxTimeoutSeconds,
       extra: requirement.extra,
     }],
+    // x402 Bazaar discovery metadata: this GET endpoint has no query/body
+    // inputs. The empty input schema is intentional; X-PAYMENT is the
+    // protocol payment header, not an application parameter.
+    extensions: {
+      bazaar: {
+        info: {
+          input: { type: "http", method: "GET" },
+          output: { type: "json" },
+        },
+        schema: {
+          $schema: "https://json-schema.org/draft/2020-12/schema",
+          type: "object",
+          properties: {
+            input: {
+              type: "object",
+              properties: {
+                type: { type: "string", const: "http" },
+                method: { type: "string", enum: ["GET", "HEAD", "DELETE"] },
+                queryParams: { type: "object" },
+                headers: { type: "object", additionalProperties: { type: "string" } },
+              },
+              required: ["type", "method"],
+              additionalProperties: false,
+            },
+            output: {
+              type: "object",
+              properties: {
+                type: { type: "string", const: "json" },
+                example: {},
+              },
+              required: ["type"],
+            },
+          },
+          required: ["input", "output"],
+        },
+      },
+    },
     ...(reason ? { error: reason } : {}),
   };
 }
