@@ -51,6 +51,15 @@ export interface X402PaymentRequiredBody {
     description?: string;
     mimeType?: string;
   };
+  extensions?: {
+    bazaar: {
+      info: {
+        input: { type: "http"; method: "GET" };
+        output: { type: "json" };
+      };
+      schema: Record<string, unknown>;
+    };
+  };
   accepts: Array<{
     scheme: string;
     network: string;
