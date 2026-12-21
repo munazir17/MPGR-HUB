@@ -45,8 +45,21 @@ export interface X402PaymentRequirements {
 
 /** The full JSON body of a 402 Payment Required response. */
 export interface X402PaymentRequiredBody {
-  x402Version: number;
-  accepts: X402PaymentRequirements[];
+  x402Version: 2;
+  resource: {
+    url: string;
+    description?: string;
+    mimeType?: string;
+  };
+  accepts: Array<{
+    scheme: string;
+    network: string;
+    amount: string;
+    asset: string;
+    payTo: string;
+    maxTimeoutSeconds?: number;
+    extra?: Record<string, unknown>;
+  }>;
   error?: string;
 }
 

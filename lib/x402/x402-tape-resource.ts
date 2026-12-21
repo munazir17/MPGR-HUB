@@ -50,7 +50,7 @@ import {
   X402_TAPE_MIME_TYPE,
   X402_TAPE_PATH,
 } from "./x402-tape-info";
-import type { X402PaymentRequirements, X402SettlementResponse } from "./x402-types";
+import type { X402PaymentRequiredBody, X402PaymentRequirements, X402SettlementResponse } from "./x402-types";
 
 // ---------------------------------------------------------------------------
 // Config (env-driven, fail closed)
@@ -175,11 +175,24 @@ export function buildTapePaymentRequiredBody(
   resourceUrl: string,
   payTo: Address,
   reason?: string,
-): { x402Version: number; accepts: unknown[]; error?: string } {
+): X402PaymentRequiredBody {
   const requirement = buildTapePaymentRequirement(resourceUrl, payTo);
   return {
     x402Version: 2,
-    accepts: [requirement],
+    resource: {
+      url: resourceUrl,
+      description: X402_TAPE_DESCRIPTION,
+      mimeType: X402_TAPE_MIME_TYPE,
+    },
+    accepts: [{
+      scheme: requirement.scheme,
+      network: requirement.network,
+      amount: requirement.amount,
+      asset: requirement.asset,
+      payTo: requirement.payTo,
+      maxTimeoutSeconds: requirement.maxTimeoutSeconds,
+      extra: requirement.extra,
+    }],
     ...(reason ? { error: reason } : {}),
   };
 }

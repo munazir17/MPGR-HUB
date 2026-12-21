@@ -71,10 +71,20 @@ describe("GET /api/x402/tape", () => {
     expect(accept.scheme).toBe("exact");
     expect(accept.network).toBe("eip155:8453");
     expect(accept.asset).toBe("0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913");
-    expect(accept.maxAmountRequired).toBe("20000"); // 0.02 USDC
-    expect(accept.description).toBe("MPGR / Base Stocks live tape snapshot");
-    expect(accept.resource).toBe("https://mpgrhub.xyz/api/x402/tape");
-    expect(response.headers.get("X-PAYMENT-REQUIRED")).toBeTruthy();
+    expect(accept.amount).toBe("20000"); // 0.02 USDC, six USDC decimals
+    expect(accept).not.toHaveProperty("maxAmountRequired");
+    expect(accept.payTo).toBe(PAY_TO);
+    expect(body.resource).toEqual({
+      url: "https://mpgrhub.xyz/api/x402/tape",
+      description: "MPGR / Base Stocks live tape snapshot",
+      mimeType: "application/json",
+    });
+    expect(accept).not.toHaveProperty("resource");
+    expect(accept).not.toHaveProperty("description");
+    const paymentRequired = response.headers.get("PAYMENT-REQUIRED");
+    expect(paymentRequired).toBeTruthy();
+    expect(JSON.parse(Buffer.from(paymentRequired!, "base64").toString("utf-8"))).toEqual(body);
+    expect(response.headers.get("X-PAYMENT-REQUIRED")).toBe(paymentRequired);
     // The tape itself is never served unpaid.
     expect(getTapeSnapshot).not.toHaveBeenCalled();
   });
@@ -128,8 +138,9 @@ describe("GET /api/x402/tape", () => {
     expect(Array.isArray(body.stocks)).toBe(true);
     expect(body.stocks[0].symbol).toBe("NVDAc");
     expect(Array.isArray(body.wrapped)).toBe(true);
-    const settlementHeader = response.headers.get("X-PAYMENT-RESPONSE");
+    const settlementHeader = response.headers.get("PAYMENT-RESPONSE");
     expect(settlementHeader).toBeTruthy();
+    expect(response.headers.get("X-PAYMENT-RESPONSE")).toBe(settlementHeader);
     expect(JSON.parse(Buffer.from(settlementHeader!, "base64").toString("utf-8"))).toEqual({
       success: true,
       transaction: "0xfeed",
