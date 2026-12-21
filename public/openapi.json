@@ -7,7 +7,8 @@
     "x-guidance": "GET /api/x402/tape returns a live snapshot of Coinbase wrapped assets and tokenized stocks on Base. Unauthenticated requests receive an HTTP 402 payment challenge. Pay the advertised amount in USDC on Base (exact scheme) and retry the same GET with the X-PAYMENT header. After facilitator settlement the endpoint returns the snapshot with paid:true. Price is fixed at 0.02 USD by default (override via X402_TAPE_PRICE_USDC_RAW). Only Base mainnet (eip155:8453) and the exact scheme are accepted. Nothing is signed or paid without an explicit payment authorization from the caller.",
     "contact": {
       "name": "MPGR HUB",
-      "url": "https://mpgrhub.xyz"
+      "url": "https://mpgrhub.xyz",
+      "email": "mpgrhub@gmail.com"
     }
   },
   "servers": [
