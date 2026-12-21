@@ -161,10 +161,17 @@ describe("x402 tape pricing + requirement", () => {
     expect(accept.scheme).toBe("exact");
     expect(accept.network).toBe("eip155:8453");
     expect(accept.asset).toBe(BASE_USDC);
-    expect(accept.maxAmountRequired).toBe("20000");
+    expect(accept.amount).toBe("20000");
+    expect(accept).not.toHaveProperty("maxAmountRequired");
     expect(String(accept.payTo).toLowerCase()).toBe(PAY_TO.toLowerCase());
-    expect(accept.resource).toBe(RESOURCE_URL);
-    expect(accept.description).toBe("MPGR / Base Stocks live tape snapshot");
+    expect(body.resource).toEqual({
+      url: RESOURCE_URL,
+      description: "MPGR / Base Stocks live tape snapshot",
+      mimeType: "application/json",
+    });
+    expect(accept).not.toHaveProperty("resource");
+    expect(accept).not.toHaveProperty("description");
+    expect(accept).not.toHaveProperty("mimeType");
     const extra = accept.extra as Record<string, unknown>;
     expect(extra.name).toBe("USD Coin");
     expect(extra.version).toBe("2");
