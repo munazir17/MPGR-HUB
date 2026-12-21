@@ -23,7 +23,10 @@
         "operationId": "getLiveTapeSnapshot",
         "summary": "Live Base stocks and wrapped-assets tape snapshot",
         "description": "Returns the same aggregated tape body as the free /api/market/tape endpoint, plus paid:true and the settlement transaction, after a valid x402 payment has been verified and settled by the facilitator. Unpaid or invalid payments receive a 402 challenge. The endpoint is fail-closed: without a configured recipient it returns 503 and never serves the tape for free.",
-        "tags": ["x402", "market"],
+        "tags": [
+          "x402",
+          "market"
+        ],
         "x-payment-info": {
           "price": {
             "mode": "fixed",
@@ -42,21 +45,27 @@
             "in": "header",
             "required": false,
             "description": "Base64-encoded x402 v2 payment payload. Omit this header to receive the HTTP 402 payment challenge.",
-            "schema": { "type": "string" }
+            "schema": {
+              "type": "string"
+            }
           },
           {
             "name": "PAYMENT-SIGNATURE",
             "in": "header",
             "required": false,
             "description": "Legacy payment header alias accepted by this endpoint.",
-            "schema": { "type": "string" }
+            "schema": {
+              "type": "string"
+            }
           },
           {
             "name": "X-PAYMENT-SIGNATURE",
             "in": "header",
             "required": false,
             "description": "Legacy payment header alias accepted by this endpoint.",
-            "schema": { "type": "string" }
+            "schema": {
+              "type": "string"
+            }
           }
         ],
         "responses": {
@@ -81,15 +90,177 @@
                 "schema": {
                   "type": "object",
                   "properties": {
-                    "asOf": { "type": "string", "format": "date-time" },
-                    "chainId": { "type": "integer" },
-                    "blockNumber": { "type": "integer" },
-                    "wrapped": { "type": "array", "items": { "type": "object" } },
-                    "stocks": { "type": "array", "items": { "type": "object" } },
-                    "paid": { "type": "boolean", "const": true },
-                    "paymentTx": { "type": ["string", "null"] }
+                    "asOf": {
+                      "type": "string",
+                      "format": "date-time"
+                    },
+                    "chainId": {
+                      "type": "integer"
+                    },
+                    "blockNumber": {
+                      "type": [
+                        "integer",
+                        "null"
+                      ]
+                    },
+                    "wrapped": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "symbol": {
+                            "type": "string"
+                          },
+                          "name": {
+                            "type": "string"
+                          },
+                          "address": {
+                            "type": "string"
+                          },
+                          "usd": {
+                            "type": [
+                              "number",
+                              "null"
+                            ]
+                          },
+                          "change24h": {
+                            "type": [
+                              "number",
+                              "null"
+                            ]
+                          },
+                          "source": {
+                            "type": "string"
+                          },
+                          "stale": {
+                            "type": "boolean"
+                          },
+                          "updatedAt": {
+                            "type": [
+                              "integer",
+                              "null"
+                            ]
+                          }
+                        },
+                        "required": [
+                          "symbol",
+                          "name",
+                          "address",
+                          "usd",
+                          "change24h",
+                          "source",
+                          "stale",
+                          "updatedAt"
+                        ]
+                      }
+                    },
+                    "stocks": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "symbol": {
+                            "type": "string"
+                          },
+                          "name": {
+                            "type": "string"
+                          },
+                          "address": {
+                            "type": "string"
+                          },
+                          "usdFeed": {
+                            "type": [
+                              "number",
+                              "null"
+                            ]
+                          },
+                          "usdDex": {
+                            "type": [
+                              "number",
+                              "null"
+                            ]
+                          },
+                          "premiumBps": {
+                            "type": [
+                              "number",
+                              "null"
+                            ]
+                          },
+                          "change24h": {
+                            "type": [
+                              "number",
+                              "null"
+                            ]
+                          },
+                          "source": {
+                            "type": "string"
+                          },
+                          "stale": {
+                            "type": "boolean"
+                          },
+                          "feedStale": {
+                            "type": "boolean"
+                          },
+                          "paused": {
+                            "type": [
+                              "boolean",
+                              "null"
+                            ]
+                          },
+                          "feedUpdatedAt": {
+                            "type": [
+                              "integer",
+                              "null"
+                            ]
+                          },
+                          "dexUpdatedAt": {
+                            "type": [
+                              "integer",
+                              "null"
+                            ]
+                          }
+                        },
+                        "required": [
+                          "symbol",
+                          "name",
+                          "address",
+                          "usdFeed",
+                          "usdDex",
+                          "premiumBps",
+                          "change24h",
+                          "source",
+                          "stale",
+                          "feedStale",
+                          "paused",
+                          "feedUpdatedAt",
+                          "dexUpdatedAt"
+                        ]
+                      }
+                    },
+                    "paid": {
+                      "type": "boolean",
+                      "const": true
+                    },
+                    "paymentTx": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "degraded": {
+                      "type": "boolean",
+                      "description": "True when this is a cached fallback after a failed refresh."
+                    }
                   },
-                  "required": ["paid"]
+                  "required": [
+                    "asOf",
+                    "chainId",
+                    "blockNumber",
+                    "wrapped",
+                    "stocks",
+                    "paid",
+                    "paymentTx"
+                  ]
                 }
               }
             }
@@ -115,16 +286,28 @@
                 "schema": {
                   "type": "object",
                   "properties": {
-                    "x402Version": { "type": "integer", "const": 2 },
+                    "x402Version": {
+                      "type": "integer",
+                      "const": 2
+                    },
                     "resource": {
                       "type": "object",
                       "description": "x402 v2 top-level resource descriptor (not repeated inside accepts[])",
                       "properties": {
-                        "url": { "type": "string", "format": "uri" },
-                        "description": { "type": "string" },
-                        "mimeType": { "type": "string" }
+                        "url": {
+                          "type": "string",
+                          "format": "uri"
+                        },
+                        "description": {
+                          "type": "string"
+                        },
+                        "mimeType": {
+                          "type": "string"
+                        }
                       },
-                      "required": ["url"]
+                      "required": [
+                        "url"
+                      ]
                     },
                     "accepts": {
                       "type": "array",
@@ -132,20 +315,70 @@
                         "type": "object",
                         "description": "x402 v2 payment requirement (PaymentRequirementsV2Schema field names)",
                         "properties": {
-                          "scheme": { "type": "string", "const": "exact" },
-                          "network": { "type": "string", "const": "eip155:8453" },
-                          "amount": { "type": "string", "description": "Price in atomic units (20000 = 0.02 USDC)" },
-                          "payTo": { "type": "string" },
-                          "maxTimeoutSeconds": { "type": "integer" },
-                          "asset": { "type": "string" },
-                          "extra": { "type": "object" }
+                          "scheme": {
+                            "type": "string",
+                            "const": "exact"
+                          },
+                          "network": {
+                            "type": "string",
+                            "const": "eip155:8453"
+                          },
+                          "amount": {
+                            "type": "string",
+                            "description": "Price in atomic units (20000 = 0.02 USDC)"
+                          },
+                          "payTo": {
+                            "type": "string"
+                          },
+                          "maxTimeoutSeconds": {
+                            "type": "integer"
+                          },
+                          "asset": {
+                            "type": "string"
+                          },
+                          "extra": {
+                            "type": "object"
+                          }
                         },
-                        "required": ["scheme", "network", "amount", "payTo", "maxTimeoutSeconds", "asset"]
+                        "required": [
+                          "scheme",
+                          "network",
+                          "amount",
+                          "payTo",
+                          "maxTimeoutSeconds",
+                          "asset"
+                        ]
                       }
                     },
-                    "error": { "type": "string" }
+                    "error": {
+                      "type": "string"
+                    },
+                    "extensions": {
+                      "type": "object",
+                      "properties": {
+                        "bazaar": {
+                          "type": "object",
+                          "properties": {
+                            "info": {
+                              "type": "object"
+                            },
+                            "schema": {
+                              "type": "object"
+                            }
+                          },
+                          "required": [
+                            "info",
+                            "schema"
+                          ]
+                        }
+                      }
+                    }
                   },
-                  "required": ["x402Version", "resource", "accepts"]
+                  "required": [
+                    "x402Version",
+                    "resource",
+                    "accepts"
+                  ]
                 }
               }
             }
