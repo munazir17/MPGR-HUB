@@ -1,0 +1,121 @@
+{
+  "openapi": "3.1.0",
+  "info": {
+    "title": "MPGR HUB x402 API",
+    "version": "1.0.0",
+    "description": "Public payable endpoints on MPGR HUB. The live tape snapshot is sold via the x402 protocol on Base mainnet using USDC (exact scheme, EIP-3009 TransferWithAuthorization). All other MPGR Agent and trading flows require explicit user wallet confirmation and are not advertised here.",
+    "x-guidance": "GET /api/x402/tape returns a live snapshot of Coinbase wrapped assets and tokenized stocks on Base. Unauthenticated requests receive an HTTP 402 payment challenge. Pay the advertised amount in USDC on Base (exact scheme) and retry the same GET with the X-PAYMENT header. After facilitator settlement the endpoint returns the snapshot with paid:true. Price is fixed at 0.02 USD by default (override via X402_TAPE_PRICE_USDC_RAW). Only Base mainnet (eip155:8453) and the exact scheme are accepted. Nothing is signed or paid without an explicit payment authorization from the caller.",
+    "contact": {
+      "name": "MPGR HUB",
+      "url": "https://mpgrhub.xyz"
+    }
+  },
+  "servers": [
+    {
+      "url": "https://mpgrhub.xyz",
+      "description": "Production"
+    }
+  ],
+  "paths": {
+    "/api/x402/tape": {
+      "get": {
+        "operationId": "getLiveTapeSnapshot",
+        "summary": "Live Base stocks and wrapped-assets tape snapshot",
+        "description": "Returns the same aggregated tape body as the free /api/market/tape endpoint, plus paid:true and the settlement transaction, after a valid x402 payment has been verified and settled by the facilitator. Unpaid or invalid payments receive a 402 challenge. The endpoint is fail-closed: without a configured recipient it returns 503 and never serves the tape for free.",
+        "tags": ["x402", "market"],
+        "x-payment-info": {
+          "price": {
+            "mode": "fixed",
+            "currency": "USD",
+            "amount": "0.02"
+          },
+          "protocols": [
+            {
+              "x402": {}
+            }
+          ]
+        },
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "Paid tape snapshot after successful facilitator settlement",
+            "headers": {
+              "X-PAYMENT-RESPONSE": {
+                "description": "Base64-encoded JSON settlement response from the facilitator",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "asOf": { "type": "string", "format": "date-time" },
+                    "chainId": { "type": "integer" },
+                    "blockNumber": { "type": "integer" },
+                    "wrapped": { "type": "array", "items": { "type": "object" } },
+                    "stocks": { "type": "array", "items": { "type": "object" } },
+                    "paid": { "type": "boolean", "const": true },
+                    "paymentTx": { "type": ["string", "null"] }
+                  },
+                  "required": ["paid"]
+                }
+              }
+            }
+          },
+          "402": {
+            "description": "Payment Required — x402 exact-scheme challenge for USDC on Base",
+            "headers": {
+              "X-PAYMENT-REQUIRED": {
+                "description": "Base64-encoded JSON of the 402 body",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "x402Version": { "type": "integer", "const": 2 },
+                    "accepts": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "scheme": { "type": "string", "const": "exact" },
+                          "network": { "type": "string", "const": "eip155:8453" },
+                          "maxAmountRequired": { "type": "string" },
+                          "amount": { "type": "string" },
+                          "resource": { "type": "string" },
+                          "description": { "type": "string" },
+                          "mimeType": { "type": "string" },
+                          "payTo": { "type": "string" },
+                          "maxTimeoutSeconds": { "type": "integer" },
+                          "asset": { "type": "string" },
+                          "extra": { "type": "object" }
+                        },
+                        "required": ["scheme", "network", "maxAmountRequired", "resource", "payTo", "asset"]
+                      }
+                    },
+                    "error": { "type": "string" }
+                  },
+                  "required": ["x402Version", "accepts"]
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Rate limited"
+          },
+          "503": {
+            "description": "Endpoint unconfigured (missing X402_TAPE_PAY_TO) or facilitator unavailable"
+          }
+        }
+      }
+    }
+  }
+}
