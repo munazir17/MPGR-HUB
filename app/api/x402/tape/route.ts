@@ -140,6 +140,7 @@ export async function GET(request: Request) {
         headers: {
           "Cache-Control": "no-store",
           "PAYMENT-RESPONSE": result.paymentResponseHeader,
+          "PAYMENT-RESPONSE": result.paymentResponseHeader,
           "X-PAYMENT-RESPONSE": result.paymentResponseHeader,
         },
       },
