@@ -285,7 +285,7 @@ function defaultFacilitatorDeps(): X402TapeFacilitatorDeps {
   };
 }
 
-function facilitatorBearerForRequest(
+export function facilitatorBearerForRequest(
   facilitator: X402TapeFacilitatorConfig,
   requestUrl: string,
 ): string | null {
