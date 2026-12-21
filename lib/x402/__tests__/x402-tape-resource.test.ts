@@ -18,6 +18,7 @@ import {
   buildTapePaymentRequiredBody,
   buildTapePaymentRequirement,
   encodeSettlementHeader,
+  facilitatorBearerForRequest,
   parseFacilitatorSettlePayload,
   parseFacilitatorVerifyPayload,
   processTapeXPayment,
@@ -209,6 +210,22 @@ describe("x402 tape pricing + requirement", () => {
     expect(publicConfig?.baseUrl).toBe("https://x402.org/facilitator");
     expect(publicConfig?.bearer).toBeNull();
     expect(publicConfig?.kind).toBe("public");
+  });
+
+  it("mints separate CDP JWTs bound to the exact verify and settle endpoint paths", () => {
+    vi.stubEnv("X402_TAPE_FACILITATOR_URL", "");
+    vi.stubEnv("CDP_API_KEY_ID", "organizations/test/apiKeys/test-key");
+    // Test-only Ed25519 seed; no production credential or funds.
+    vi.stubEnv("CDP_API_KEY_SECRET", Buffer.from(new Uint8Array(32).fill(7)).toString("base64"));
+    const config = x402TapeFacilitatorConfig();
+    expect(config?.kind).toBe("cdp");
+    expect(config?.bearer).toBeNull();
+    const verify = facilitatorBearerForRequest(config!, "https://api.cdp.coinbase.com/platform/v2/x402/verify")!;
+    const settle = facilitatorBearerForRequest(config!, "https://api.cdp.coinbase.com/platform/v2/x402/settle")!;
+    const decodePayload = (token: string) => JSON.parse(Buffer.from(token.split(".")[1], "base64url").toString("utf8"));
+    expect(decodePayload(verify).uri).toBe("POST api.cdp.coinbase.com/platform/v2/x402/verify");
+    expect(decodePayload(settle).uri).toBe("POST api.cdp.coinbase.com/platform/v2/x402/settle");
+    expect(verify).not.toBe(settle);
   });
 });
 
