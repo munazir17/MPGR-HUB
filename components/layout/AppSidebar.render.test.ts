@@ -8,6 +8,7 @@ import { renderToString } from "react-dom/server";
 // information architecture. The sidebar is deliberately short —
 // exactly these entries:
 //
+//   TRADING:   PaigerSwap, Stocks Earn
 //   REWARDS:   Reward Hub, Leaderboard, Campaigns
 //   PLAY:      Games, MPGR Run
 //   ECOSYSTEM: Staking, Token Lock, Burn, $MPGR
@@ -36,6 +37,7 @@ const { AppSidebar } = await import("@/components/layout/AppSidebar");
 
 const EXPECTED_ENTRIES: Record<string, string> = {
   "PaigerSwap": "/swap",
+  "Stocks Earn": "/stocks-earn",
   "Reward Hub": "/rewards",
   Leaderboard: "/leaderboard",
   Campaigns: "/campaigns",
@@ -97,9 +99,10 @@ describe("AppSidebar (rendered)", () => {
     expect(html).not.toContain('href="/privacy"');
   });
 
-  it("has no Stocks entry — the agent on Home is the stocks experience", () => {
+  it("includes the Stocks Earn entry without adding a duplicate Agent route", () => {
+    expect(html).toContain('href="/stocks-earn"');
+    expect(html).toContain(">Stocks Earn<");
     expect(html).not.toContain('href="/agent"');
-    expect(html).not.toContain(">Stocks<");
   });
 
   it("keeps the wallet reachable inside the drawer", () => {
