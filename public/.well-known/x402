@@ -1,0 +1,7 @@
+{
+  "version": 1,
+  "resources": [
+    "https://mpgrhub.xyz/api/x402/tape"
+  ],
+  "instructions": "GET /api/x402/tape is the only x402-payable endpoint. It returns a 402 challenge for 0.02 USDC on Base (exact scheme) when unpaid. After payment and settlement it returns the live tape snapshot. See /openapi.json for the full contract. Only Base mainnet and the exact scheme are supported. No silent payments; the caller must supply a valid X-PAYMENT header."
+}
