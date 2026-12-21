@@ -2,6 +2,11 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { getAddress, type Hex } from "viem";
 import { generatePrivateKey, privateKeyToAccount } from "viem/accounts";
 
+import { x402Client } from "@x402/core/client";
+import { encodePaymentSignatureHeader } from "@x402/core/http";
+import { isPaymentPayload } from "@x402/core/schemas";
+import { ExactEvmScheme, toClientEvmSigner } from "@x402/evm";
+
 import type { ConfirmedX402Proposal } from "../x402-proposal-store";
 
 const { mockClaim, mockConsume } = vi.hoisted(() => ({
@@ -19,6 +24,7 @@ vi.mock("../x402-proposal-store", () => ({
 const {
   decodeXPaymentHeader,
   parseSubmitBody,
+  validateAcceptedRequirement,
   verifyAgainstStoredRecord,
   submitBoundX402Payment,
 } = await import("../x402-submit");
@@ -39,7 +45,11 @@ const TRANSFER_WITH_AUTHORIZATION_TYPES = {
   ],
 } as const;
 
-async function signAuthorization(opts?: {
+function base64Json(value: unknown): string {
+  return Buffer.from(JSON.stringify(value), "utf-8").toString("base64");
+}
+
+interface SignOptions {
   value?: string;
   to?: string;
   validAfter?: string;
@@ -47,10 +57,53 @@ async function signAuthorization(opts?: {
   network?: string;
   eip712Name?: string;
   eip712Version?: string;
-}) {
+  /**
+   * Header shape. 2 (default) emits the real x402 v2 wire shape
+   * (accepted requirement copy, no top-level scheme/network); 1 emits
+   * the legacy v1 shape.
+   */
+  version?: 1 | 2;
+  /** Field-level overrides for the v2 `accepted` copy (mismatch fixtures). */
+  accepted?: Partial<{
+    scheme: string;
+    network: string;
+    amount: string;
+    asset: string;
+    payTo: string;
+    maxTimeoutSeconds: number;
+  }>;
+}
+
+interface SignedAuthorization {
+  from: string;
+  to: string;
+  value: string;
+  validAfter: string;
+  validBefore: string;
+  nonce: Hex;
+}
+
+interface DecodedLikePayload {
+  x402Version: number;
+  scheme?: string;
+  network?: string;
+  resource?: { url: string; description?: string; mimeType?: string };
+  accepted?: {
+    scheme: string;
+    network: string;
+    amount: string;
+    asset: string;
+    payTo: string;
+    maxTimeoutSeconds?: number;
+    extra?: Record<string, unknown>;
+  };
+  payload: { signature: string; authorization: SignedAuthorization };
+}
+
+async function signAuthorization(opts?: SignOptions) {
   const account = privateKeyToAccount(generatePrivateKey());
   const now = BigInt(Math.floor(Date.now() / 1000));
-  const authorization = {
+  const authorization: SignedAuthorization = {
     from: account.address,
     to: opts?.to ?? PAY_TO,
     value: opts?.value ?? "10000",
@@ -77,13 +130,40 @@ async function signAuthorization(opts?: {
       nonce: authorization.nonce,
     },
   });
-  const payload = {
-    x402Version: 2,
-    scheme: "exact" as const,
-    network: opts?.network ?? "eip155:8453",
-    payload: { signature, authorization },
-  };
-  const xPayment = Buffer.from(JSON.stringify(payload), "utf-8").toString("base64");
+
+  const network = opts?.network ?? "eip155:8453";
+  const payload: DecodedLikePayload =
+    (opts?.version ?? 2) === 1
+      ? {
+          // Legacy v1: top-level scheme/network, no accepted copy.
+          x402Version: 1,
+          scheme: "exact" as const,
+          network,
+          payload: { signature, authorization },
+        }
+      : {
+          // The exact shape the installed @x402/core 2.x client emits
+          // (PaymentPayloadV2Schema): selected requirement in
+          // `accepted`, optional top-level `resource`, NO top-level
+          // scheme/network.
+          x402Version: 2,
+          resource: {
+            url: RESOURCE,
+            description: "MPGR / Base Stocks live tape snapshot",
+            mimeType: "application/json",
+          },
+          accepted: {
+            scheme: opts?.accepted?.scheme ?? "exact",
+            network: opts?.accepted?.network ?? network,
+            amount: opts?.accepted?.amount ?? "10000",
+            asset: opts?.accepted?.asset ?? USDC,
+            payTo: opts?.accepted?.payTo ?? opts?.to ?? PAY_TO,
+            maxTimeoutSeconds: opts?.accepted?.maxTimeoutSeconds ?? 300,
+            extra: { name: opts?.eip712Name ?? "USD Coin", version: opts?.eip712Version ?? "2" },
+          },
+          payload: { signature, authorization },
+        };
+  const xPayment = base64Json(payload);
   return { account, authorization, signature, xPayment, payload };
 }
 
@@ -134,26 +214,321 @@ describe("parseSubmitBody", () => {
 });
 
 describe("decodeXPaymentHeader", () => {
-  it("round-trips a valid exact/EVM payload", async () => {
+  it("round-trips a valid x402 v2 exact/EVM payload (accepted copy)", async () => {
     const signed = await signAuthorization();
     const decoded = decodeXPaymentHeader(signed.xPayment);
     expect(decoded).not.toBeNull();
+    expect(decoded?.x402Version).toBe(2);
     expect(decoded?.scheme).toBe("exact");
+    // v2: network comes from the accepted requirement copy.
     expect(decoded?.network).toBe("eip155:8453");
     expect(decoded?.payload.authorization.value).toBe("10000");
     expect(decoded?.payload.signature).toBe(signed.signature);
+    // The accepted requirement is preserved on the decoded result.
+    expect(decoded?.accepted).toEqual({
+      scheme: "exact",
+      network: "eip155:8453",
+      amount: "10000",
+      asset: USDC,
+      payTo: PAY_TO,
+      maxTimeoutSeconds: 300,
+      extra: { name: "USD Coin", version: "2" },
+    });
+  });
+
+  it("still decodes a legacy v1 payload (top-level scheme/network, no accepted)", async () => {
+    const signed = await signAuthorization({ version: 1, network: "base" });
+    const decoded = decodeXPaymentHeader(signed.xPayment);
+    expect(decoded).not.toBeNull();
+    expect(decoded?.x402Version).toBe(1);
+    expect(decoded?.scheme).toBe("exact");
+    expect(decoded?.network).toBe("base");
+    expect(decoded?.accepted).toBeUndefined();
+    expect(decoded?.payload.signature).toBe(signed.signature);
+  });
+
+  it("still decodes this app's own pre-v2 hybrid shape (top-level scheme/network, no accepted)", async () => {
+    const signed = await signAuthorization();
+    const hybrid = {
+      x402Version: 2,
+      scheme: "exact",
+      network: "eip155:8453",
+      payload: signed.payload.payload,
+    };
+    const decoded = decodeXPaymentHeader(base64Json(hybrid));
+    expect(decoded).not.toBeNull();
+    expect(decoded?.network).toBe("eip155:8453");
+    expect(decoded?.accepted).toBeUndefined();
   });
 
   it("returns null for garbage, non-exact schemes, and missing auth fields", () => {
     expect(decodeXPaymentHeader("")).toBeNull();
     expect(decodeXPaymentHeader("%%%")).toBeNull();
+    expect(decodeXPaymentHeader(base64Json(["not", "an", "object"]))).toBeNull();
+    expect(decodeXPaymentHeader(base64Json("just a string"))).toBeNull();
     expect(
       decodeXPaymentHeader(
-        Buffer.from(JSON.stringify({ scheme: "upto", network: "eip155:8453", x402Version: 2, payload: {} })).toString(
-          "base64",
-        ),
+        base64Json({ scheme: "upto", network: "eip155:8453", x402Version: 2, payload: {} }),
       ),
     ).toBeNull();
+    expect(decodeXPaymentHeader(base64Json({ x402Version: 1, scheme: "exact", payload: {} }))).toBeNull();
+  });
+
+  it("rejects malformed x402Version values", async () => {
+    const signed = await signAuthorization();
+    const base = signed.payload;
+    expect(decodeXPaymentHeader(base64Json({ ...base, x402Version: 0 }))).toBeNull();
+    expect(decodeXPaymentHeader(base64Json({ ...base, x402Version: 1.5 }))).toBeNull();
+    expect(decodeXPaymentHeader(base64Json({ ...base, x402Version: "2" }))).toBeNull();
+    expect(decodeXPaymentHeader(base64Json({ ...base, x402Version: undefined }))).toBeNull();
+    const noVersion = { ...base } as Record<string, unknown>;
+    delete noVersion.x402Version;
+    expect(decodeXPaymentHeader(base64Json(noVersion))).toBeNull();
+  });
+
+  it("rejects malformed authorization payloads", async () => {
+    const signed = await signAuthorization();
+    const auth = signed.payload.payload.authorization;
+    const withAuth = (authorization: unknown) =>
+      base64Json({
+        ...signed.payload,
+        payload: { signature: signed.signature, authorization },
+      });
+    expect(decodeXPaymentHeader(withAuth(undefined))).toBeNull();
+    expect(decodeXPaymentHeader(withAuth({ ...auth, from: "not-an-address" }))).toBeNull();
+    expect(decodeXPaymentHeader(withAuth({ ...auth, to: "0x123" }))).toBeNull();
+    expect(decodeXPaymentHeader(withAuth({ ...auth, value: "0x10" }))).toBeNull();
+    expect(decodeXPaymentHeader(withAuth({ ...auth, nonce: "0x1234" }))).toBeNull();
+    expect(decodeXPaymentHeader(withAuth({ ...auth, validBefore: "soon" }))).toBeNull();
+    const noSignature = { ...signed.payload } as Record<string, unknown>;
+    noSignature.payload = { authorization: auth };
+    expect(decodeXPaymentHeader(base64Json(noSignature))).toBeNull();
+  });
+
+  it("rejects malformed v2 accepted requirement copies", async () => {
+    const signed = await signAuthorization();
+    const good = signed.payload.accepted!;
+    const withAccepted = (accepted: unknown) =>
+      base64Json({ ...signed.payload, accepted });
+
+    // accepted must be an object when present on a v2 payload
+    expect(decodeXPaymentHeader(withAccepted("exact"))).toBeNull();
+    expect(decodeXPaymentHeader(withAccepted(null))).toBeNull();
+    expect(decodeXPaymentHeader(withAccepted([]))).toBeNull();
+
+    // scheme
+    expect(decodeXPaymentHeader(withAccepted({ ...good, scheme: "upto" }))).toBeNull();
+    expect(decodeXPaymentHeader(withAccepted({ ...good, scheme: undefined }))).toBeNull();
+
+    // network
+    expect(decodeXPaymentHeader(withAccepted({ ...good, network: 8453 }))).toBeNull();
+    expect(decodeXPaymentHeader(withAccepted({ ...good, network: "" }))).toBeNull();
+    expect(decodeXPaymentHeader(withAccepted({ ...good, network: undefined }))).toBeNull();
+
+    // amount
+    expect(decodeXPaymentHeader(withAccepted({ ...good, amount: "abc" }))).toBeNull();
+    expect(decodeXPaymentHeader(withAccepted({ ...good, amount: "0x10" }))).toBeNull();
+    expect(decodeXPaymentHeader(withAccepted({ ...good, amount: "-10000" }))).toBeNull();
+    expect(decodeXPaymentHeader(withAccepted({ ...good, amount: 10000 }))).toBeNull();
+
+    // asset / payTo
+    expect(decodeXPaymentHeader(withAccepted({ ...good, asset: "not-an-address" }))).toBeNull();
+    expect(decodeXPaymentHeader(withAccepted({ ...good, asset: undefined }))).toBeNull();
+    expect(decodeXPaymentHeader(withAccepted({ ...good, payTo: "0x123" }))).toBeNull();
+    expect(decodeXPaymentHeader(withAccepted({ ...good, payTo: undefined }))).toBeNull();
+
+    // maxTimeoutSeconds: wrong type/value when present
+    expect(decodeXPaymentHeader(withAccepted({ ...good, maxTimeoutSeconds: "60" }))).toBeNull();
+    expect(decodeXPaymentHeader(withAccepted({ ...good, maxTimeoutSeconds: 0 }))).toBeNull();
+    expect(decodeXPaymentHeader(withAccepted({ ...good, maxTimeoutSeconds: -5 }))).toBeNull();
+
+    // extra / top-level resource / extensions must be well-formed
+    expect(decodeXPaymentHeader(withAccepted({ ...good, extra: "USD Coin" }))).toBeNull();
+    expect(
+      decodeXPaymentHeader(base64Json({ ...signed.payload, resource: { description: "no url" } })),
+    ).toBeNull();
+    expect(
+      decodeXPaymentHeader(base64Json({ ...signed.payload, resource: "https://mpgrhub.xyz" })),
+    ).toBeNull();
+    expect(decodeXPaymentHeader(base64Json({ ...signed.payload, extensions: [] }))).toBeNull();
+
+    // `accepted` is not a v1 field: a v1 payload without the required
+    // top-level scheme/network fails even when an accepted copy is present
+    const v1 = await signAuthorization({ version: 1 });
+    const v1AcceptedOnly = base64Json({
+      x402Version: 1,
+      accepted: good,
+      payload: v1.payload.payload,
+    });
+    expect(decodeXPaymentHeader(v1AcceptedOnly)).toBeNull();
+    // …and a well-formed v1 payload still decodes with accepted ignored
+    const v1WithAccepted = base64Json({
+      ...v1.payload,
+      accepted: good,
+    });
+    const decodedV1 = decodeXPaymentHeader(v1WithAccepted);
+    expect(decodedV1).not.toBeNull();
+    expect(decodedV1?.accepted).toBeUndefined();
+    expect(decodedV1?.network).toBe("eip155:8453");
+  });
+});
+
+describe("validateAcceptedRequirement", () => {
+  const trusted = {
+    scheme: "exact",
+    network: X402_SUPPORTED_NETWORK,
+    asset: USDC,
+    payTo: PAY_TO,
+    maxAmountRequired: "10000",
+  };
+
+  it("accepts a matching v2 accepted copy", async () => {
+    const signed = await signAuthorization();
+    const result = validateAcceptedRequirement(signed.payload.accepted, trusted);
+    expect(result.ok).toBe(true);
+  });
+
+  it("skips legacy v1 payloads (no accepted copy)", () => {
+    expect(validateAcceptedRequirement(undefined, trusted).ok).toBe(true);
+  });
+
+  it("treats Base network aliases as equivalent (base ≡ eip155:8453)", async () => {
+    const signed = await signAuthorization({ network: "base" });
+    const result = validateAcceptedRequirement(signed.payload.accepted, trusted);
+    expect(result.ok).toBe(true);
+  });
+
+  it("rejects a non-exact scheme", async () => {
+    const signed = await signAuthorization({ accepted: { scheme: "upto" } });
+    // decode already refuses a non-exact accepted scheme…
+    expect(decodeXPaymentHeader(signed.xPayment)).toBeNull();
+    // …and the validator refuses it directly too.
+    const result = validateAcceptedRequirement(
+      { ...signed.payload.accepted!, scheme: "upto" },
+      trusted,
+    );
+    expect(result.ok).toBe(false);
+    if (!result.ok) expect(result.code).toBe("UNSUPPORTED_SCHEME");
+  });
+
+  it("rejects a mismatched network", async () => {
+    const signed = await signAuthorization({ accepted: { network: "eip155:1" } });
+    const result = validateAcceptedRequirement(signed.payload.accepted, trusted);
+    expect(result.ok).toBe(false);
+    if (!result.ok) expect(result.code).toBe("REQUIREMENT_CHANGED");
+  });
+
+  it("rejects a mismatched amount", async () => {
+    const signed = await signAuthorization({ accepted: { amount: "99999" } });
+    const result = validateAcceptedRequirement(signed.payload.accepted, trusted);
+    expect(result.ok).toBe(false);
+    if (!result.ok) expect(result.code).toBe("REQUIREMENT_CHANGED");
+  });
+
+  it("rejects an unparseable amount", async () => {
+    const signed = await signAuthorization();
+    const result = validateAcceptedRequirement(
+      { ...signed.payload.accepted!, amount: "abc" },
+      trusted,
+    );
+    expect(result.ok).toBe(false);
+    if (!result.ok) expect(result.code).toBe("INVALID_AMOUNT");
+  });
+
+  it("rejects a mismatched asset", async () => {
+    const signed = await signAuthorization({
+      accepted: { asset: "0x1111111111111111111111111111111111111111" },
+    });
+    const result = validateAcceptedRequirement(signed.payload.accepted, trusted);
+    expect(result.ok).toBe(false);
+    if (!result.ok) expect(result.code).toBe("REQUIREMENT_CHANGED");
+  });
+
+  it("rejects a mismatched payTo", async () => {
+    const signed = await signAuthorization({
+      accepted: { payTo: "0x2222222222222222222222222222222222222222" },
+    });
+    const result = validateAcceptedRequirement(signed.payload.accepted, trusted);
+    expect(result.ok).toBe(false);
+    if (!result.ok) expect(result.code).toBe("REQUIREMENT_CHANGED");
+  });
+});
+
+describe("installed @x402 client regression (v2 wire shape)", () => {
+  it("accepts the exact payload generated by the installed @x402/core + @x402/evm client", async () => {
+    const account = privateKeyToAccount(generatePrivateKey());
+
+    // Real client stack, same wiring an SDK consumer uses:
+    // x402Client.register(network, ExactEvmScheme) → createPaymentPayload.
+    const client = new x402Client();
+    client.register(X402_SUPPORTED_NETWORK as `${string}:${string}`, new ExactEvmScheme(toClientEvmSigner(account)));
+    const paymentRequired = {
+      x402Version: 2,
+      resource: {
+        url: RESOURCE,
+        description: "MPGR / Base Stocks live tape snapshot",
+        mimeType: "application/json",
+      },
+      accepts: [
+        {
+          scheme: "exact",
+          network: X402_SUPPORTED_NETWORK as `${string}:${string}`,
+          amount: "10000",
+          asset: USDC,
+          payTo: PAY_TO,
+          maxTimeoutSeconds: 300,
+          extra: { name: "USD Coin", version: "2" },
+        },
+      ],
+    };
+
+    const payload = await client.createPaymentPayload(paymentRequired);
+
+    // The fixture really is the installed schema's v2 shape: accepted
+    // requirement copy, NO top-level scheme/network.
+    expect(isPaymentPayload(payload)).toBe(true);
+    expect(payload).not.toHaveProperty("scheme");
+    expect(payload).not.toHaveProperty("network");
+    expect(payload.accepted.scheme).toBe("exact");
+    expect(payload.accepted.network).toBe(X402_SUPPORTED_NETWORK);
+
+    // Encode with the client's own header encoder, decode with ours.
+    const header = encodePaymentSignatureHeader(payload);
+    const decoded = decodeXPaymentHeader(header);
+    expect(decoded).not.toBeNull();
+    expect(decoded?.x402Version).toBe(2);
+    expect(decoded?.network).toBe(X402_SUPPORTED_NETWORK);
+    expect(decoded?.accepted?.scheme).toBe("exact");
+    expect(decoded?.accepted?.network).toBe(X402_SUPPORTED_NETWORK);
+    expect(decoded?.accepted?.amount).toBe("10000");
+    expect(decoded?.accepted?.asset).toBe(USDC);
+    expect(decoded?.accepted?.payTo).toBe(PAY_TO);
+    expect(decoded?.accepted?.maxTimeoutSeconds).toBe(300);
+    expect(decoded?.payload.signature).toBe(payload.payload.signature);
+    // Our decoded result is still a valid v2 payload per the installed schema.
+    expect(isPaymentPayload(decoded)).toBe(true);
+
+    // …and it flows through the full submit pipeline.
+    const record = storedRecord();
+    mockClaim.mockResolvedValueOnce({ ok: true, record, claimToken: "claim_token_v2" });
+    mockConsume.mockResolvedValueOnce({ ok: true, record: { ...record, status: "consumed" } });
+    vi.stubGlobal(
+      "fetch",
+      vi.fn().mockResolvedValueOnce(
+        new Response(JSON.stringify({ ok: true }), {
+          status: 200,
+          headers: { "content-type": "application/json" },
+        }),
+      ),
+    );
+
+    const result = await submitBoundX402Payment({
+      registrationId: record.registrationId,
+      xPayment: header,
+    });
+    expect(result.ok).toBe(true);
+    expect(mockClaim).toHaveBeenCalledTimes(1);
+    expect(mockConsume).toHaveBeenCalledWith(record.registrationId, "claim_token_v2");
   });
 });
 
@@ -336,7 +711,7 @@ describe("submitBoundX402Payment", () => {
   });
 
   it("v1 Coinbase resources still submit X-PAYMENT (not PAYMENT-SIGNATURE)", async () => {
-    const signed = await signAuthorization({ network: "base" });
+    const signed = await signAuthorization({ version: 1, network: "base" });
     const record = storedRecord({ x402Version: 1, wireNetwork: "base", network: "base" });
     mockClaim.mockResolvedValueOnce({ ok: true, record, claimToken: "claim_token_v1" });
     mockConsume.mockResolvedValueOnce({ ok: true, record: { ...record, status: "consumed" } });
@@ -381,5 +756,59 @@ describe("submitBoundX402Payment", () => {
     expect(result.ok).toBe(false);
     if (!result.ok) expect(result.code).toBe("SUBMISSION_FAILED");
   });
-});
 
+  describe("v2 accepted requirement mismatches (never trust the client copy)", () => {
+    async function expectMismatch(xPayment: string, expectedCode: string) {
+      const record = storedRecord();
+      mockClaim.mockResolvedValueOnce({ ok: true, record, claimToken: "claim_token_mismatch" });
+      const fetchMock = vi.fn();
+      vi.stubGlobal("fetch", fetchMock);
+
+      const result = await submitBoundX402Payment({
+        registrationId: record.registrationId,
+        xPayment,
+      });
+      expect(result.ok).toBe(false);
+      if (!result.ok) expect(result.code).toBe(expectedCode);
+      // Fails before any upstream GET and before marking anything settled.
+      expect(fetchMock).not.toHaveBeenCalled();
+      expect(mockConsume).not.toHaveBeenCalled();
+    }
+
+    it("REQUIREMENT_CHANGED when accepted.network targets another chain", async () => {
+      const signed = await signAuthorization({ accepted: { network: "eip155:1" } });
+      await expectMismatch(signed.xPayment, "REQUIREMENT_CHANGED");
+    });
+
+    it("REQUIREMENT_CHANGED when accepted.amount differs from the confirmed price", async () => {
+      const signed = await signAuthorization({ accepted: { amount: "1" } });
+      await expectMismatch(signed.xPayment, "REQUIREMENT_CHANGED");
+    });
+
+    it("REQUIREMENT_CHANGED when accepted.asset is not our USDC", async () => {
+      const signed = await signAuthorization({
+        accepted: { asset: "0x1111111111111111111111111111111111111111" },
+      });
+      await expectMismatch(signed.xPayment, "REQUIREMENT_CHANGED");
+    });
+
+    it("REQUIREMENT_CHANGED when accepted.payTo is not the confirmed recipient", async () => {
+      const signed = await signAuthorization({
+        accepted: { payTo: "0x2222222222222222222222222222222222222222" },
+      });
+      await expectMismatch(signed.xPayment, "REQUIREMENT_CHANGED");
+    });
+
+    it("INVALID_INPUT when accepted.scheme is not exact (rejected at decode)", async () => {
+      const signed = await signAuthorization({ accepted: { scheme: "upto" } });
+      const result = await submitBoundX402Payment({
+        registrationId: "reg_test_abcdef",
+        xPayment: signed.xPayment,
+      });
+      expect(result.ok).toBe(false);
+      if (!result.ok) expect(result.code).toBe("INVALID_INPUT");
+      expect(mockClaim).not.toHaveBeenCalled();
+      expect(mockConsume).not.toHaveBeenCalled();
+    });
+  });
+});
