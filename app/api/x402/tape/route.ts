@@ -60,6 +60,9 @@ function paymentRequiredResponse(
     status,
     headers: {
       "Cache-Control": "no-store",
+      // Canonical x402 v2 HTTP transport header. Keep the legacy alias for
+      // existing MPGR clients while third-party SDKs migrate to the spec.
+      "PAYMENT-REQUIRED": Buffer.from(JSON.stringify(body), "utf-8").toString("base64"),
       "X-PAYMENT-REQUIRED": Buffer.from(JSON.stringify(body), "utf-8").toString("base64"),
     },
   });
@@ -121,6 +124,8 @@ export async function GET(request: Request) {
         status: 200,
         headers: {
           "Cache-Control": "no-store",
+          "PAYMENT-RESPONSE": result.paymentResponseHeader,
+          "PAYMENT-RESPONSE": result.paymentResponseHeader,
           "X-PAYMENT-RESPONSE": result.paymentResponseHeader,
           "X-TAPE-CACHE-SECONDS": String(ttl),
         },
