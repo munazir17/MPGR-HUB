@@ -100,6 +100,8 @@ describe("GET /api/x402/tape", () => {
     expect(response.headers.get("X-PAYMENT-REQUIRED")).toBe(paymentRequired);
     // The tape itself is never served unpaid.
     expect(getTapeSnapshot).not.toHaveBeenCalled();
+    const { checkRateLimit } = await import("@/lib/trade/trade-rate-limit");
+    expect(checkRateLimit).not.toHaveBeenCalled();
   });
 
   it("bad payment → 402 fail closed with the rejection reason", async () => {
