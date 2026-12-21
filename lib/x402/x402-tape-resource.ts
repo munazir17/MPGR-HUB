@@ -199,8 +199,19 @@ export function buildTapePaymentRequiredBody(
     extensions: {
       bazaar: {
         info: {
-          input: { type: "http", method: "GET" },
-          output: { type: "json" },
+          input: { type: "http", method: "GET", queryParams: {} },
+          output: {
+            type: "json",
+            example: {
+              asOf: "2026-01-01T00:00:00.000Z",
+              chainId: 8453,
+              blockNumber: 0,
+              wrapped: [],
+              stocks: [],
+              paid: true,
+              paymentTx: null,
+            },
+          },
         },
         schema: {
           $schema: "https://json-schema.org/draft/2020-12/schema",
@@ -214,7 +225,10 @@ export function buildTapePaymentRequiredBody(
                 queryParams: { type: "object" },
                 headers: { type: "object", additionalProperties: { type: "string" } },
               },
-              required: ["type", "method"],
+              properties: {
+                queryParams: { type: "object", additionalProperties: { type: "string" } },
+              },
+              required: ["type", "method", "queryParams"],
               additionalProperties: false,
             },
             output: {
@@ -223,7 +237,11 @@ export function buildTapePaymentRequiredBody(
                 type: { type: "string", const: "json" },
                 example: {},
               },
-              required: ["type"],
+              properties: {
+                example: { type: "object" },
+              },
+              required: ["type", "example"],
+              additionalProperties: false,
             },
           },
           required: ["input", "output"],
