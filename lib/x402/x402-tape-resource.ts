@@ -222,22 +222,16 @@ export function buildTapePaymentRequiredBody(
               properties: {
                 type: { type: "string", const: "http" },
                 method: { type: "string", enum: ["GET", "HEAD", "DELETE"] },
-                queryParams: { type: "object" },
+                queryParams: { type: "object", additionalProperties: { type: "string" } },
                 headers: { type: "object", additionalProperties: { type: "string" } },
               },
-              properties: {
-                queryParams: { type: "object", additionalProperties: { type: "string" } },
-              },
-              required: ["type", "method", "queryParams"],
+              required: ["type", "method"],
               additionalProperties: false,
             },
             output: {
               type: "object",
               properties: {
                 type: { type: "string", const: "json" },
-                example: {},
-              },
-              properties: {
                 example: { type: "object" },
               },
               required: ["type", "example"],
@@ -245,6 +239,7 @@ export function buildTapePaymentRequiredBody(
             },
           },
           required: ["input", "output"],
+          additionalProperties: false,
         },
       },
     },
