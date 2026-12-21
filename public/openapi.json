@@ -40,8 +40,14 @@
           "200": {
             "description": "Paid tape snapshot after successful facilitator settlement",
             "headers": {
+              "PAYMENT-RESPONSE": {
+                "description": "Canonical x402 v2 header: base64-encoded JSON settlement response from the facilitator",
+                "schema": {
+                  "type": "string"
+                }
+              },
               "X-PAYMENT-RESPONSE": {
-                "description": "Base64-encoded JSON settlement response from the facilitator",
+                "description": "Legacy alias of PAYMENT-RESPONSE (same value)",
                 "schema": {
                   "type": "string"
                 }
@@ -68,8 +74,14 @@
           "402": {
             "description": "Payment Required — x402 exact-scheme challenge for USDC on Base",
             "headers": {
+              "PAYMENT-REQUIRED": {
+                "description": "Canonical x402 v2 header: base64-encoded JSON of the 402 body",
+                "schema": {
+                  "type": "string"
+                }
+              },
               "X-PAYMENT-REQUIRED": {
-                "description": "Base64-encoded JSON of the 402 body",
+                "description": "Legacy alias of PAYMENT-REQUIRED (same value)",
                 "schema": {
                   "type": "string"
                 }
@@ -81,29 +93,36 @@
                   "type": "object",
                   "properties": {
                     "x402Version": { "type": "integer", "const": 2 },
+                    "resource": {
+                      "type": "object",
+                      "description": "x402 v2 top-level resource descriptor (not repeated inside accepts[])",
+                      "properties": {
+                        "url": { "type": "string", "format": "uri" },
+                        "description": { "type": "string" },
+                        "mimeType": { "type": "string" }
+                      },
+                      "required": ["url"]
+                    },
                     "accepts": {
                       "type": "array",
                       "items": {
                         "type": "object",
+                        "description": "x402 v2 payment requirement (PaymentRequirementsV2Schema field names)",
                         "properties": {
                           "scheme": { "type": "string", "const": "exact" },
                           "network": { "type": "string", "const": "eip155:8453" },
-                          "maxAmountRequired": { "type": "string" },
-                          "amount": { "type": "string" },
-                          "resource": { "type": "string" },
-                          "description": { "type": "string" },
-                          "mimeType": { "type": "string" },
+                          "amount": { "type": "string", "description": "Price in atomic units (20000 = 0.02 USDC)" },
                           "payTo": { "type": "string" },
                           "maxTimeoutSeconds": { "type": "integer" },
                           "asset": { "type": "string" },
                           "extra": { "type": "object" }
                         },
-                        "required": ["scheme", "network", "maxAmountRequired", "resource", "payTo", "asset"]
+                        "required": ["scheme", "network", "amount", "payTo", "maxTimeoutSeconds", "asset"]
                       }
                     },
                     "error": { "type": "string" }
                   },
-                  "required": ["x402Version", "accepts"]
+                  "required": ["x402Version", "resource", "accepts"]
                 }
               }
             }
