@@ -69,21 +69,6 @@ function paymentRequiredResponse(
 }
 
 export async function GET(request: Request) {
-  const rate = await checkRateLimit(
-    `${clientIpFromRequest(request)}:x402-tape`,
-    RATE_LIMIT,
-    RATE_WINDOW_MS,
-  );
-  if (!rate.allowed) {
-    return NextResponse.json(
-      { error: "Too many requests. Please slow down.", code: "RATE_LIMITED" },
-      {
-        status: 429,
-        headers: { "Cache-Control": "no-store", "Retry-After": String(rate.retryAfterSeconds) },
-      },
-    );
-  }
-
   const payTo = x402TapePayTo();
   if (!payTo) {
     // Fail closed: without a recipient we cannot sell the tape, and we
@@ -100,6 +85,21 @@ export async function GET(request: Request) {
   const xPayment = paymentHeaderFrom(request);
   if (!xPayment) {
     return paymentRequiredResponse(request, 402);
+  }
+
+  const rate = await checkRateLimit(
+    `${clientIpFromRequest(request)}:x402-tape`,
+    RATE_LIMIT,
+    RATE_WINDOW_MS,
+  );
+  if (!rate.allowed) {
+    return NextResponse.json(
+      { error: "Too many requests. Please slow down.", code: "RATE_LIMITED" },
+      {
+        status: 429,
+        headers: { "Cache-Control": "no-store", "Retry-After": String(rate.retryAfterSeconds) },
+      },
+    );
   }
 
   const requirement = buildTapePaymentRequirement(tapeResourceUrl(request), payTo);
