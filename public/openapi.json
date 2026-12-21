@@ -36,7 +36,29 @@
             }
           ]
         },
-        "parameters": [],
+        "parameters": [
+          {
+            "name": "X-PAYMENT",
+            "in": "header",
+            "required": false,
+            "description": "Base64-encoded x402 v2 payment payload. Omit this header to receive the HTTP 402 payment challenge.",
+            "schema": { "type": "string" }
+          },
+          {
+            "name": "PAYMENT-SIGNATURE",
+            "in": "header",
+            "required": false,
+            "description": "Legacy payment header alias accepted by this endpoint.",
+            "schema": { "type": "string" }
+          },
+          {
+            "name": "X-PAYMENT-SIGNATURE",
+            "in": "header",
+            "required": false,
+            "description": "Legacy payment header alias accepted by this endpoint.",
+            "schema": { "type": "string" }
+          }
+        ],
         "responses": {
           "200": {
             "description": "Paid tape snapshot after successful facilitator settlement",
