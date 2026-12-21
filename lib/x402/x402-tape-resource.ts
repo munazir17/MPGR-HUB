@@ -50,7 +50,7 @@ import {
   X402_TAPE_MIME_TYPE,
   X402_TAPE_PATH,
 } from "./x402-tape-info";
-import type { X402PaymentRequirements, X402SettlementResponse } from "./x402-types";
+import type { X402PaymentRequiredBody, X402PaymentRequirements, X402SettlementResponse } from "./x402-types";
 
 // ---------------------------------------------------------------------------
 // Config (env-driven, fail closed)
