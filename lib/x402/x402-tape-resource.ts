@@ -100,9 +100,12 @@ export function x402TapePayTo(): Address | null {
 
 export interface X402TapeFacilitatorConfig {
   baseUrl: string;
-  /** Bearer JWT for the CDP facilitator; null for the keyless public one. */
+  /** Public facilitators are keyless; CDP JWTs are minted per endpoint request. */
   bearer: string | null;
   kind: "cdp" | "public";
+  /** Server-only CDP credentials; never returned to clients or logged. */
+  apiKeyId?: string;
+  apiKeySecret?: string;
 }
 
 export function x402TapeFacilitatorConfig(): X402TapeFacilitatorConfig | null {
@@ -121,19 +124,15 @@ export function x402TapeFacilitatorConfig(): X402TapeFacilitatorConfig | null {
   const keyId = process.env.CDP_API_KEY_ID?.trim();
   const keySecret = process.env.CDP_API_KEY_SECRET?.trim();
   if (keyId && keySecret) {
-    try {
-      const url = new URL(CDP_FACILITATOR_BASE);
-      const bearer = generateCdpJwt({
-        apiKeyId: keyId,
-        apiKeySecret: keySecret,
-        requestMethod: "POST",
-        requestHost: url.host,
-        requestPath: url.pathname,
-      });
-      return { baseUrl: CDP_FACILITATOR_BASE, bearer, kind: "cdp" };
-    } catch {
-      return null;
-    }
+    // CDP JWTs are endpoint-bound. Do not mint one for the base URL here:
+    // /verify and /settle each require a JWT whose URI matches that exact path.
+    return {
+      baseUrl: CDP_FACILITATOR_BASE,
+      bearer: null,
+      kind: "cdp",
+      apiKeyId: keyId,
+      apiKeySecret: keySecret,
+    };
   }
 
   return { baseUrl: PUBLIC_FACILITATOR_BASE, bearer: null, kind: "public" };
@@ -284,6 +283,24 @@ function defaultFacilitatorDeps(): X402TapeFacilitatorDeps {
       }
     },
   };
+}
+
+function facilitatorBearerForRequest(
+  facilitator: X402TapeFacilitatorConfig,
+  requestUrl: string,
+): string | null {
+  if (facilitator.kind !== "cdp") return facilitator.bearer;
+  if (!facilitator.apiKeyId || !facilitator.apiKeySecret) {
+    throw new Error("CDP facilitator credentials are missing.");
+  }
+  const endpoint = new URL(requestUrl);
+  return generateCdpJwt({
+    apiKeyId: facilitator.apiKeyId,
+    apiKeySecret: facilitator.apiKeySecret,
+    requestMethod: "POST",
+    requestHost: endpoint.host,
+    requestPath: endpoint.pathname,
+  });
 }
 
 function addressesEqual(a: string, b: string): boolean {
@@ -501,10 +518,28 @@ export async function processTapeXPayment(
     paymentRequirements: acceptedRequirement,
   };
 
+  const verifyUrl = `${facilitator.baseUrl}/verify`;
+  let verifyBearer: string | null;
+  try {
+    verifyBearer = facilitatorBearerForRequest(facilitator, verifyUrl);
+  } catch {
+    return {
+      ok: false,
+      code: "FACILITATOR_UNAVAILABLE",
+      message: "The CDP facilitator credentials could not authenticate this request.",
+    };
+  }
+  if (facilitator.kind === "cdp" && !verifyBearer) {
+    return {
+      ok: false,
+      code: "FACILITATOR_UNAVAILABLE",
+      message: "The CDP facilitator credentials are not configured.",
+    };
+  }
   const verifyResponse = await deps.postJson(
-    `${facilitator.baseUrl}/verify`,
+    verifyUrl,
     facilitatorBody,
-    facilitator.bearer,
+    verifyBearer,
   );
   const verify = parseFacilitatorVerifyPayload(verifyResponse.payload);
   if (!verifyResponse.ok && verifyResponse.status >= 500) {
@@ -524,10 +559,28 @@ export async function processTapeXPayment(
     };
   }
 
+  const settleUrl = `${facilitator.baseUrl}/settle`;
+  let settleBearer: string | null;
+  try {
+    settleBearer = facilitatorBearerForRequest(facilitator, settleUrl);
+  } catch {
+    return {
+      ok: false,
+      code: "FACILITATOR_UNAVAILABLE",
+      message: "The CDP facilitator credentials could not authenticate settlement.",
+    };
+  }
+  if (facilitator.kind === "cdp" && !settleBearer) {
+    return {
+      ok: false,
+      code: "FACILITATOR_UNAVAILABLE",
+      message: "The CDP facilitator credentials are not configured.",
+    };
+  }
   const settleResponse = await deps.postJson(
-    `${facilitator.baseUrl}/settle`,
+    settleUrl,
     facilitatorBody,
-    facilitator.bearer,
+    settleBearer,
   );
   const settlement = parseFacilitatorSettlePayload(settleResponse.payload);
   if (!settleResponse.ok && settleResponse.status >= 500) {
