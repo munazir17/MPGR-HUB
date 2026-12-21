@@ -44,7 +44,7 @@ import {
   resolveEip712Domain,
   x402NetworksEquivalent,
 } from "./x402-config";
-import { decodeXPaymentHeader } from "./x402-submit";
+import { decodeXPaymentHeader, validateAcceptedRequirement } from "./x402-submit";
 import {
   X402_TAPE_DESCRIPTION,
   X402_TAPE_MIME_TYPE,
@@ -412,6 +412,14 @@ export async function processTapeXPayment(
   if (!payment) {
     return { ok: false, code: "INVALID_PAYMENT", message: "The payment header is not a valid x402 exact-scheme payload." };
   }
+  // x402 v2 payloads echo the selected requirement in `accepted`. That
+  // copy is client-supplied: validate it against OUR advertised
+  // requirement and fail closed on any mismatch (scheme/network/amount/
+  // asset/payTo). v1 payloads carry no `accepted` and are skipped here.
+  const acceptedCheck = validateAcceptedRequirement(payment.accepted, requirement);
+  if (!acceptedCheck.ok) {
+    return { ok: false, code: "INVALID_PAYMENT", message: acceptedCheck.message };
+  }
   if (!x402NetworksEquivalent(payment.network, requirement.network)) {
     return { ok: false, code: "INVALID_PAYMENT", message: "The payment was signed for a different network. Only Base Mainnet is accepted." };
   }
@@ -491,44 +499,40 @@ export async function processTapeXPayment(
   }
 
   // 4. Facilitator verify → settle. The wire body follows the x402 v2
-  //    facilitator shape ({ x402Version, paymentPayload, paymentRequirements }).
-  const acceptedRequirement = {
-    scheme: "exact",
+  //    facilitator request schema used by the installed @x402/core
+  //    HTTPFacilitatorClient:
+  //
+  //      { x402Version, paymentPayload, paymentRequirements }
+  //
+  //    - paymentPayload matches PaymentPayloadV2Schema: the selected
+  //      requirement copy (`accepted`) and `resource` are rebuilt from
+  //      OUR trusted requirement — the client's `accepted` was validated
+  //      equal above and is never forwarded (no top-level scheme/network;
+  //      those are not v2 payload fields).
+  //    - paymentRequirements matches PaymentRequirementsV2Schema (v2
+  //      field names: `amount`, not the v1 `maxAmountRequired`).
+  const acceptedCopy = {
+    scheme: requirement.scheme,
     network: requirement.network,
-    asset: requirement.asset,
     amount: requirement.maxAmountRequired,
-    maxAmountRequired: requirement.maxAmountRequired,
+    asset: requirement.asset,
     payTo: requirement.payTo,
-    resource: requirement.resource,
-    description: requirement.description,
-    mimeType: requirement.mimeType,
-    maxTimeoutSeconds: requirement.maxTimeoutSeconds,
-    extra: requirement.extra,
-  };
-  const wirePayload = {
-    x402Version: payment.x402Version,
-    scheme: "exact" as const,
-    network: payment.network,
-    payload: payment.payload,
-    accepted: {
-      scheme: "exact" as const,
-      network: requirement.network,
-      amount: requirement.maxAmountRequired,
-      asset: requirement.asset,
-      payTo: requirement.payTo,
-      maxTimeoutSeconds: requirement.maxTimeoutSeconds,
-      extra: requirement.extra,
-    },
-    resource: {
-      url: requirement.resource,
-      description: requirement.description,
-      mimeType: requirement.mimeType,
-    },
+    maxTimeoutSeconds: requirement.maxTimeoutSeconds ?? X402_TAPE_MAX_TIMEOUT_SECONDS,
+    ...(requirement.extra ? { extra: requirement.extra } : {}),
   };
   const facilitatorBody = {
     x402Version: 2,
-    paymentPayload: wirePayload,
-    paymentRequirements: acceptedRequirement,
+    paymentPayload: {
+      x402Version: 2,
+      accepted: acceptedCopy,
+      payload: payment.payload,
+      resource: {
+        url: requirement.resource,
+        ...(requirement.description ? { description: requirement.description } : {}),
+        ...(requirement.mimeType ? { mimeType: requirement.mimeType } : {}),
+      },
+    },
+    paymentRequirements: acceptedCopy,
   };
 
   const verifyUrl = `${facilitator.baseUrl}/verify`;

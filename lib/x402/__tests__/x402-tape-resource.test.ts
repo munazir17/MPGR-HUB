@@ -8,6 +8,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { privateKeyToAccount } from "viem/accounts";
 
+import { PaymentPayloadV2Schema, PaymentRequirementsV2Schema } from "@x402/core/schemas";
+
 import { BASE_USDC } from "@/lib/trade/trade-config";
 import {
   X402_CHAIN_ID,
@@ -54,6 +56,17 @@ async function signPaymentHeader(options: {
   nonce?: `0x${string}`;
   asset?: `0x${string}`;
   network?: string;
+  /** Field-level overrides for the v2 `accepted` copy (mismatch fixtures). */
+  accepted?: Partial<{
+    scheme: string;
+    network: string;
+    amount: string;
+    asset: string;
+    payTo: string;
+    maxTimeoutSeconds: number;
+  }>;
+  /** Emit the legacy hybrid shape (top-level scheme/network, no accepted). */
+  legacyShape?: boolean;
 } = {}): Promise<string> {
   const asset = options.asset ?? (BASE_USDC as `0x${string}`);
   const domainConfig = resolveEip712Domain(asset, undefined)!;
@@ -86,25 +99,61 @@ async function signPaymentHeader(options: {
     message,
   });
 
-  const payload = {
-    x402Version: 2,
-    scheme: "exact",
-    network: options.network ?? X402_SUPPORTED_NETWORK,
-    payload: { signature, authorization: { ...message, value: message.value.toString(), validAfter: message.validAfter.toString(), validBefore: message.validBefore.toString() } },
+  const authorization = {
+    ...message,
+    value: message.value.toString(),
+    validAfter: message.validAfter.toString(),
+    validBefore: message.validBefore.toString(),
   };
+  const network = options.network ?? X402_SUPPORTED_NETWORK;
+  const payload = options.legacyShape
+    ? // Pre-v2 hybrid: top-level scheme/network, no accepted copy.
+      {
+        x402Version: 2,
+        scheme: "exact",
+        network,
+        payload: { signature, authorization },
+      }
+    : // The exact shape the installed @x402/core 2.x client emits
+      // (PaymentPayloadV2Schema): accepted requirement copy + optional
+      // resource, NO top-level scheme/network.
+      {
+        x402Version: 2,
+        resource: {
+          url: RESOURCE_URL,
+          description: "MPGR / Base Stocks live tape snapshot",
+          mimeType: "application/json",
+        },
+        accepted: {
+          scheme: options.accepted?.scheme ?? "exact",
+          network: options.accepted?.network ?? network,
+          amount: options.accepted?.amount ?? "20000",
+          asset: options.accepted?.asset ?? (asset as string),
+          payTo: options.accepted?.payTo ?? (options.to ?? PAY_TO),
+          maxTimeoutSeconds: options.accepted?.maxTimeoutSeconds ?? 60,
+          extra: { name: domainConfig.domain.name, version: domainConfig.domain.version },
+        },
+        payload: { signature, authorization },
+      };
   return Buffer.from(JSON.stringify(payload), "utf-8").toString("base64");
 }
 
 function facilitatorDeps(overrides: {
   verify?: { ok: boolean; status: number; payload: Record<string, unknown> | null };
   settle?: { ok: boolean; status: number; payload: Record<string, unknown> | null };
-} = {}): X402TapeFacilitatorDeps & { calls: string[] } {
+} = {}): X402TapeFacilitatorDeps & {
+  calls: string[];
+  bodies: Array<{ url: string; body: Record<string, unknown> }>;
+} {
   const calls: string[] = [];
+  const bodies: Array<{ url: string; body: Record<string, unknown> }> = [];
   return {
     calls,
+    bodies,
     nowSeconds: () => Math.floor(Date.now() / 1000),
-    postJson: vi.fn(async (url: string) => {
+    postJson: vi.fn(async (url: string, body: unknown) => {
       calls.push(url);
+      bodies.push({ url, body: body as Record<string, unknown> });
       if (url.endsWith("/verify")) {
         return overrides.verify ?? { ok: true, status: 200, payload: { isValid: true, invalidReason: null } };
       }
@@ -394,6 +443,109 @@ describe("processTapeXPayment — happy path", () => {
     const header = await signPaymentHeader({ value: 25_000n });
     const result = await processTapeXPayment(header, requirement(), facilitatorDeps());
     expect(result.ok).toBe(true);
+  });
+});
+
+describe("processTapeXPayment — x402 v2 accepted + facilitator wire shape", () => {
+  beforeEach(() => {
+    stubEnv();
+  });
+
+  afterEach(() => {
+    vi.unstubAllEnvs();
+  });
+
+  it("sends the facilitator verify/settle request in the x402 v2 schema", async () => {
+    const header = await signPaymentHeader();
+    const deps = facilitatorDeps();
+    const result = await processTapeXPayment(header, requirement(), deps);
+
+    expect(result.ok).toBe(true);
+    expect(deps.bodies).toHaveLength(2);
+    const [verify, settle] = deps.bodies;
+
+    // Request envelope: { x402Version, paymentPayload, paymentRequirements }
+    expect(verify.body.x402Version).toBe(2);
+    expect(PaymentPayloadV2Schema.safeParse(verify.body.paymentPayload).success).toBe(true);
+    expect(PaymentRequirementsV2Schema.safeParse(verify.body.paymentRequirements).success).toBe(true);
+
+    type FacilitatorWirePayload = {
+      x402Version: number;
+      accepted: Record<string, unknown>;
+      payload: { signature: string; authorization: Record<string, unknown> };
+      resource: Record<string, unknown>;
+    };
+    const paymentPayload = verify.body.paymentPayload as FacilitatorWirePayload;
+    // v2 payloads have no top-level scheme/network — only `accepted`.
+    expect(paymentPayload).not.toHaveProperty("scheme");
+    expect(paymentPayload).not.toHaveProperty("network");
+    // The accepted copy is rebuilt from OUR trusted requirement — the
+    // client's copy is validated but never forwarded.
+    expect(paymentPayload.accepted).toEqual({
+      scheme: "exact",
+      network: X402_SUPPORTED_NETWORK,
+      amount: "20000",
+      asset: BASE_USDC,
+      payTo: PAY_TO,
+      maxTimeoutSeconds: 60,
+      extra: { name: "USD Coin", version: "2", decimals: 6 },
+    });
+    expect(paymentPayload.resource).toEqual({
+      url: RESOURCE_URL,
+      description: "MPGR / Base Stocks live tape snapshot",
+      mimeType: "application/json",
+    });
+    // The buyer's signature and authorization are forwarded untouched.
+    const clientPayload = JSON.parse(Buffer.from(header, "base64").toString("utf-8")) as {
+      payload: { signature: string; authorization: Record<string, unknown> };
+    };
+    expect(paymentPayload.payload.signature).toBe(clientPayload.payload.signature);
+    expect(paymentPayload.payload.authorization).toEqual(clientPayload.payload.authorization);
+
+    // Requirements use the v2 field names only (amount, not maxAmountRequired).
+    const paymentRequirements = verify.body.paymentRequirements as Record<string, unknown>;
+    expect(paymentRequirements.amount).toBe("20000");
+    expect(paymentRequirements).not.toHaveProperty("maxAmountRequired");
+    expect(paymentRequirements).not.toHaveProperty("resource");
+
+    // Settlement is requested with the identical body.
+    expect(settle.body).toEqual(verify.body);
+  });
+
+  it("rejects a v2 payload whose accepted copy does not match our requirement", async () => {
+    const mismatchHeaders = [
+      await signPaymentHeader({ accepted: { network: "eip155:1" } }),
+      await signPaymentHeader({ accepted: { amount: "99999" } }),
+      await signPaymentHeader({ accepted: { asset: "0x1111111111111111111111111111111111111111" } }),
+      await signPaymentHeader({ accepted: { payTo: "0x2222222222222222222222222222222222222222" } }),
+    ];
+    for (const header of mismatchHeaders) {
+      const deps = facilitatorDeps();
+      const result = await processTapeXPayment(header, requirement(), deps);
+      expect(result.ok).toBe(false);
+      if (!result.ok) expect(result.code).toBe("INVALID_PAYMENT");
+      // Fails closed before the facilitator is ever contacted.
+      expect(deps.calls).toEqual([]);
+    }
+
+    // A non-exact accepted scheme is refused at decode.
+    const schemeDeps = facilitatorDeps();
+    const schemeHeader = await signPaymentHeader({ accepted: { scheme: "upto" } });
+    const schemeResult = await processTapeXPayment(schemeHeader, requirement(), schemeDeps);
+    expect(schemeResult.ok).toBe(false);
+    if (!schemeResult.ok) expect(schemeResult.code).toBe("INVALID_PAYMENT");
+    expect(schemeDeps.calls).toEqual([]);
+  });
+
+  it("still accepts the legacy hybrid header shape (top-level scheme/network, no accepted)", async () => {
+    const header = await signPaymentHeader({ legacyShape: true });
+    const deps = facilitatorDeps();
+    const result = await processTapeXPayment(header, requirement(), deps);
+    expect(result.ok).toBe(true);
+    expect(deps.calls).toEqual([
+      "https://facilitator.test/x402/verify",
+      "https://facilitator.test/x402/settle",
+    ]);
   });
 });
 

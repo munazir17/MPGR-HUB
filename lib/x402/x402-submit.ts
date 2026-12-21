@@ -95,6 +95,58 @@ function fail(
   return { ok: false, httpStatus, code, message };
 }
 
+/**
+ * Loosely-typed v2 `accepted` requirement copy as it arrives off the
+ * wire (before any validation) — deliberately not narrowed to "exact"
+ * so untrusted input type-checks into validateAcceptedRequirement().
+ */
+export interface X402AcceptedRequirementCopy {
+  scheme: string;
+  network: string;
+  amount: string;
+  asset: string;
+  payTo: string;
+  maxTimeoutSeconds?: number;
+  extra?: Record<string, unknown>;
+}
+
+/**
+ * Server-trusted payment requirement fields used to validate the v2
+ * `accepted` copy carried by a payment payload. Structurally satisfied
+ * by ConfirmedX402Proposal (payer-side submit) and X402PaymentRequirements
+ * (resource-side tape).
+ */
+export interface X402TrustedPaymentRequirement {
+  scheme: string;
+  network: string;
+  asset: string;
+  payTo: string;
+  maxAmountRequired: string;
+}
+
+/**
+ * Decodes an X-PAYMENT / PAYMENT-SIGNATURE header value into the app's
+ * X402PaymentPayload shape. Returns null for anything malformed — never
+ * throws.
+ *
+ * Accepts both wire shapes published by real clients:
+ *
+ *   - x402 v2 (installed @x402/core ≥ 2.x client):
+ *     `{ x402Version: 2, resource?, accepted, payload, extensions? }`.
+ *     The selected payment requirement lives in `accepted`; there is NO
+ *     top-level `scheme`/`network` (PaymentPayloadV2Schema). Requiring
+ *     those top-level fields rejected every payload the installed client
+ *     produced — that was the v2 parsing bug.
+ *
+ *   - legacy v1 (and this app's own pre-v2 emitter):
+ *     `{ x402Version, scheme, network, payload }`.
+ *
+ * The decoded result always exposes `scheme`/`network` at the top level
+ * (v2: taken from `accepted`) and preserves the verbatim v2 `accepted`
+ * copy so callers can validate it against their own trusted requirement
+ * via validateAcceptedRequirement() — client-supplied requirements are
+ * never trusted on their own.
+ */
 export function decodeXPaymentHeader(raw: unknown): X402PaymentPayload | null {
   if (typeof raw !== "string" || raw.length === 0) return null;
   if (raw.length > X402_SUBMIT_MAX_PAYMENT_HEADER_CHARS) return null;
@@ -104,8 +156,6 @@ export function decodeXPaymentHeader(raw: unknown): X402PaymentPayload | null {
       typeof atob === "function" ? atob(raw) : Buffer.from(raw, "base64").toString("utf-8");
     const parsed: unknown = JSON.parse(decodedJson);
     if (!isPlainObject(parsed)) return null;
-    if (parsed.scheme !== "exact") return null;
-    if (typeof parsed.network !== "string") return null;
     if (
       typeof parsed.x402Version !== "number" ||
       !Number.isInteger(parsed.x402Version) ||
@@ -134,25 +184,137 @@ export function decodeXPaymentHeader(raw: unknown): X402PaymentPayload | null {
     }
     if (!isBytes32Hex(auth.nonce)) return null;
 
+    const decodedPayload = {
+      signature: payload.signature,
+      authorization: {
+        from: auth.from,
+        to: auth.to,
+        value: auth.value,
+        validAfter: auth.validAfter,
+        validBefore: auth.validBefore,
+        nonce: auth.nonce,
+      },
+    };
+
+    // --- x402 v2: selected requirement carried in `accepted` -----------
+    if (parsed.x402Version >= 2 && parsed.accepted !== undefined) {
+      const accepted = parsed.accepted;
+      // PaymentPayloadV2Schema requires `accepted` to be an object.
+      if (!isPlainObject(accepted)) return null;
+      if (accepted.scheme !== "exact") return null;
+      if (typeof accepted.network !== "string" || accepted.network.length === 0) return null;
+      if (!isUintString(accepted.amount)) return null;
+      if (typeof accepted.asset !== "string" || !isAddress(accepted.asset)) return null;
+      if (typeof accepted.payTo !== "string" || !isAddress(accepted.payTo)) return null;
+      // Required by PaymentRequirementsV2Schema; tolerated when absent so
+      // this app's own pre-v2 emitter (which omits it when the resource
+      // did not advertise one) keeps working.
+      if (
+        accepted.maxTimeoutSeconds !== undefined &&
+        (typeof accepted.maxTimeoutSeconds !== "number" ||
+          !Number.isFinite(accepted.maxTimeoutSeconds) ||
+          accepted.maxTimeoutSeconds <= 0)
+      ) {
+        return null;
+      }
+      if (accepted.extra !== undefined && accepted.extra !== null && !isPlainObject(accepted.extra)) {
+        return null;
+      }
+      // Optional top-level `resource` / `extensions` must still be
+      // well-formed when present (ResourceInfoSchema / record).
+      if (parsed.resource !== undefined && parsed.resource !== null) {
+        const resource = parsed.resource;
+        if (!isPlainObject(resource) || typeof resource.url !== "string" || resource.url.length === 0) {
+          return null;
+        }
+      }
+      if (parsed.extensions !== undefined && parsed.extensions !== null && !isPlainObject(parsed.extensions)) {
+        return null;
+      }
+
+      return {
+        x402Version: parsed.x402Version,
+        scheme: "exact",
+        network: accepted.network,
+        accepted: {
+          scheme: "exact",
+          network: accepted.network,
+          amount: accepted.amount,
+          asset: accepted.asset,
+          payTo: accepted.payTo,
+          ...(typeof accepted.maxTimeoutSeconds === "number"
+            ? { maxTimeoutSeconds: accepted.maxTimeoutSeconds }
+            : {}),
+          ...(isPlainObject(accepted.extra) ? { extra: accepted.extra } : {}),
+        },
+        payload: decodedPayload,
+      };
+    }
+
+    // --- legacy v1 (and this app's own pre-v2 hybrid) shape ------------
+    if (parsed.scheme !== "exact") return null;
+    if (typeof parsed.network !== "string") return null;
+
     return {
       x402Version: parsed.x402Version,
       scheme: "exact",
       network: parsed.network,
-      payload: {
-        signature: payload.signature,
-        authorization: {
-          from: auth.from,
-          to: auth.to,
-          value: auth.value,
-          validAfter: auth.validAfter,
-          validBefore: auth.validBefore,
-          nonce: auth.nonce,
-        },
-      },
+      payload: decodedPayload,
     };
   } catch {
     return null;
   }
+}
+
+/**
+ * Validates the v2 `accepted` requirement copy carried by a payment
+ * payload against the server's own trusted requirement (the Redis-
+ * confirmed record on the submit path, the advertised tape requirement
+ * on the resource path).
+ *
+ * v1 payloads carry no `accepted` copy and are skipped for legacy
+ * compatibility — their binding is covered by the signed authorization
+ * checks in verifyAgainstStoredRecord() / processTapeXPayment().
+ *
+ * A mismatch fails closed: the client's echoed requirement is a claim,
+ * never a source of truth for scheme, network, amount, asset or payTo.
+ *
+ * Exported for unit tests. Production callers go through
+ * submitBoundX402Payment() / processTapeXPayment().
+ */
+export function validateAcceptedRequirement(
+  accepted: X402AcceptedRequirementCopy | undefined,
+  trusted: X402TrustedPaymentRequirement,
+): X402SubmitFailure | { ok: true } {
+  if (!accepted) return { ok: true };
+
+  if (accepted.scheme !== trusted.scheme) {
+    return accepted.scheme === "exact"
+      ? fail("REQUIREMENT_CHANGED", "The signed payment does not match the confirmed requirement.")
+      : fail("UNSUPPORTED_SCHEME", "Only the exact payment scheme can be submitted.");
+  }
+
+  if (!x402NetworksEquivalent(accepted.network, trusted.network)) {
+    return fail("REQUIREMENT_CHANGED", "The signed payment does not match the confirmed requirement.");
+  }
+
+  try {
+    if (BigInt(accepted.amount) !== BigInt(trusted.maxAmountRequired)) {
+      return fail("REQUIREMENT_CHANGED", "The signed payment does not match the confirmed requirement.");
+    }
+  } catch {
+    return fail("INVALID_AMOUNT", "The payment amount is not valid.");
+  }
+
+  if (!addressesEqual(accepted.asset, trusted.asset)) {
+    return fail("REQUIREMENT_CHANGED", "The signed payment does not match the confirmed requirement.");
+  }
+
+  if (!addressesEqual(accepted.payTo, trusted.payTo)) {
+    return fail("REQUIREMENT_CHANGED", "The signed payment does not match the confirmed requirement.");
+  }
+
+  return { ok: true };
 }
 
 export function parseSubmitBody(
@@ -390,6 +552,15 @@ export async function submitBoundX402Payment(rawBody: unknown): Promise<X402Subm
   }
 
   const stored = claimed.record;
+
+  // v2 payloads echo the requirement the client says it accepted —
+  // validate that copy against OUR confirmed record before anything else.
+  // Never trust client-supplied payment requirements.
+  const acceptedCheck = validateAcceptedRequirement(decoded.accepted, stored);
+  if (!acceptedCheck.ok) {
+    return acceptedCheck;
+  }
+
   const verified = await verifyAgainstStoredRecord(
     stored,
     decoded.payload.authorization,
