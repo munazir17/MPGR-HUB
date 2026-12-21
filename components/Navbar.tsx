@@ -23,6 +23,7 @@ import { useHolderTier } from "@/lib/useHolderTier";
 const PRIMARY_LINKS = [
   { href: "/", label: "Agent" },
   { href: "/swap", label: "Swap" },
+  { href: "/stocks-earn", label: "Stocks Earn" },
   { href: "/rewards", label: "Rewards" },
   { href: "/staking", label: "Staking" },
   { href: "/games", label: "Games" },
