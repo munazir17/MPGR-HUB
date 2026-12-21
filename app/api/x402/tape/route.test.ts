@@ -66,6 +66,19 @@ describe("GET /api/x402/tape", () => {
     expect(response.status).toBe(402);
     const body = await response.json();
     expect(body.x402Version).toBe(2);
+    expect(body.extensions.bazaar.info.input).toEqual({
+      type: "http",
+      method: "GET",
+      queryParams: {},
+    });
+    expect(body.extensions.bazaar.info.output.type).toBe("json");
+    expect(body.extensions.bazaar.info.output.example).toMatchObject({
+      chainId: 8453,
+      paid: true,
+      wrapped: [],
+      stocks: [],
+    });
+    expect(body.extensions.bazaar.schema.properties.input.properties.queryParams.type).toBe("object");
     expect(body.accepts).toHaveLength(1);
     const accept = body.accepts[0];
     expect(accept.scheme).toBe("exact");
