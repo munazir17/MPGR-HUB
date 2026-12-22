@@ -87,7 +87,7 @@ describe("POST /api/mcp", () => {
     const limited = await POST(req(ping, {}, ip));
     expect(limited.status).toBe(429);
     expect(limited.headers.get("retry-after")).toBe("60");
-    expect(checkRateLimit).toHaveBeenCalledWith(`${ip}:mcp`, 60, 60_000);
+    expect(checkRateLimit).toHaveBeenCalledWith(`${ip}:mcp`, 120, 60_000);
   });
 
   it("GET and DELETE are 405 (stateless server, no SSE / sessions)", async () => {
