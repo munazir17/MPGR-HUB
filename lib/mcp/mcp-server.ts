@@ -96,17 +96,23 @@ export async function handleMcpMessage(message: unknown, deps: McpDeps): Promise
       };
     case "tools/call": {
       const tool = findMcpTool(params.name);
-      if (!tool) return rpcError(id, JSONRPC_ERRORS.INVALID_PARAMS, `Unknown tool: ${String(params.name)}`);
+      if (!tool) {
+        const name = typeof params.name === "string" && params.name.length > 0 ? params.name : "(missing)";
+        return rpcError(id, JSONRPC_ERRORS.INVALID_PARAMS, name === "(missing)" ? "Missing required parameter: name" : `Unknown tool: ${name}`);
+      }
       const args = params.arguments === undefined ? {} : params.arguments;
       if (!isObj(args)) return rpcError(id, JSONRPC_ERRORS.INVALID_PARAMS, "arguments must be an object");
       try {
         const outcome = await tool.handler(deps, args);
         const structured = outcome.ok ? (jsonSafe(outcome.data) as Record<string, unknown>) : { error: outcome.error };
+        const summary = outcome.ok
+          ? (typeof structured.summary === "string" ? structured.summary : `OK: ${tool.name} succeeded.`)
+          : `Error: ${structured.error && typeof structured.error === "object" && "message" in structured.error ? (structured.error as any).message : "Tool failed"}`;
         return {
           jsonrpc: "2.0",
           id,
           result: {
-            content: [{ type: "text", text: JSON.stringify(structured) }],
+            content: [{ type: "text", text: summary }],
             structuredContent: structured,
             isError: !outcome.ok,
           },
@@ -120,7 +126,7 @@ export async function handleMcpMessage(message: unknown, deps: McpDeps): Promise
         return {
           jsonrpc: "2.0",
           id,
-          result: { content: [{ type: "text", text: JSON.stringify(structured) }], structuredContent: structured, isError: true },
+          result: { content: [{ type: "text", text: "Error: The tool failed while reading chain/provider data. Retry shortly." }], structuredContent: structured, isError: true },
         };
       }
     }

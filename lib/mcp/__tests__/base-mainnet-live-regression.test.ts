@@ -27,7 +27,7 @@ async function tool(deps: McpDeps, name: string, args: Record<string, unknown>) 
   expect(response).not.toHaveProperty("error");
   const result = response?.result as { isError: boolean; structuredContent: Record<string, unknown>; content: { text: string }[] };
   expect(result.isError).toBe(false);
-  expect(JSON.parse(result.content[0].text)).toEqual(result.structuredContent);
+  expect(result.content[0].text).toMatch(/^OK: mpgr_/);
   return result.structuredContent;
 }
 

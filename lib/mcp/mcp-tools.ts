@@ -30,8 +30,8 @@ export interface McpToolDefinition {
 const CHAIN_ID = {
   type: "integer",
   enum: [84532, 8453],
-  default: 84532,
-  description: "84532 = Base Sepolia (legacy MPGR Executor). 8453 = Base mainnet. Allowlisted USDC pairs stay on the legacy executor. Other pairs, including MPGR, use PaigerSwap V2 when that gate is on. 0x is only the fallback when V2 finds no pool. Mainnet trading stays disabled unless the operator enables it.",
+  default: 8453,
+  description: "84532 = Base Sepolia (legacy MPGR Executor). 8453 = Base mainnet. Allowlisted USDC pairs stay on the legacy executor. Other pairs, including MPGR, use PaigerSwap V2 when that gate is on. 0x is only the fallback when V2 finds no pool. Mainnet trading is enabled. Use chainId 8453 for real tokens.",
 };
 const ADDRESS = { type: "string", pattern: "^0x[0-9a-fA-F]{40}$" };
 const TX_HASH = { type: "string", pattern: "^0x[0-9a-fA-F]{64}$" };
