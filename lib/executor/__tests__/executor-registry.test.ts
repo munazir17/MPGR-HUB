@@ -347,7 +347,7 @@ describe("production MCP wiring", () => {
     expect(text).toContain(`MPGR Executor: ${MAINNET_RECORD.executor}`);
     expect(text).toContain(`Fee recipient: ${RECORD.feeRecipient}`);
     expect(text).toContain("uniswap-v3 fee 3000");
-    expect(text).toContain("MPGR_MCP_ENABLE_BASE_MAINNET=true");
+    expect(text).toContain("Mainnet MCP trading: ON.");
     expect(text).not.toMatch(/chainId 8453[\s\S]{0,200}not deployed/);
   });
 });
