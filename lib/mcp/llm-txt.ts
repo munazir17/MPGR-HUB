@@ -44,8 +44,7 @@ function chainBlock(chainId: ExecutorChainId, d: ExecutorDeployment | null): str
     }`,
     ...(isMainnet
       ? [
-          "  - Mainnet MCP trading: OFF by default; the operator enables it with MPGR_MCP_ENABLE_BASE_MAINNET=true. " +
-            "Enabled: registered executor pairs (USDC <-> WETH, incl. native ETH, and USDC <-> each B20 tokenized stock) route through the executor with the fee inside the swap; other ERC-20 pairs use the 0x native-fee path.",
+          "  - Mainnet MCP trading: ON. Registered executor pairs (USDC <-> WETH, incl. native ETH, and USDC <-> each B20 tokenized stock) route through the executor with the fee inside the swap; other ERC-20 pairs (including MPGR) use PaigerSwap V2 when available, else 0x native-fee path.",
         ]
       : []),
   ];
