@@ -82,8 +82,8 @@ describe("POST /api/mcp", () => {
   it("rate limits per client IP", async () => {
     const ip = "198.51.100.77";
     const statuses: number[] = [];
-    for (let i = 0; i < 61; i++) statuses.push((await POST(req(ping, {}, ip))).status);
-    expect(statuses.slice(0, 60).every((s) => s === 200)).toBe(true);
+    for (let i = 0; i < 121; i++) statuses.push((await POST(req(ping, {}, ip))).status);
+    expect(statuses.slice(0, 120).every((s) => s === 200)).toBe(true);
     const limited = await POST(req(ping, {}, ip));
     expect(limited.status).toBe(429);
     expect(limited.headers.get("retry-after")).toBe("60");
