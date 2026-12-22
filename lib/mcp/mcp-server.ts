@@ -49,6 +49,26 @@ function validId(v: unknown): v is JsonRpcId {
   return typeof v === "string" || (typeof v === "number" && Number.isFinite(v)) || v === null;
 }
 
+/**
+ * Builds a tool result. The first text block is the human summary; the second
+ * carries the full JSON, because some clients only pass `content` (not
+ * `structuredContent`) to the model.
+ */
+function toolResult(id: JsonRpcId, summary: string, structured: Record<string, unknown>, isError: boolean): JsonRpcResponse {
+  return {
+    jsonrpc: "2.0",
+    id,
+    result: {
+      content: [
+        { type: "text", text: summary },
+        { type: "text", text: JSON.stringify(structured) },
+      ],
+      structuredContent: structured,
+      isError,
+    },
+  };
+}
+
 /** Handles one JSON-RPC message. Returns null for notifications (no response). */
 export async function handleMcpMessage(message: unknown, deps: McpDeps): Promise<JsonRpcResponse | null> {
   if (!isObj(message) || message.jsonrpc !== "2.0" || typeof message.method !== "string") {
@@ -107,27 +127,15 @@ export async function handleMcpMessage(message: unknown, deps: McpDeps): Promise
         const structured = outcome.ok ? (jsonSafe(outcome.data) as Record<string, unknown>) : { error: outcome.error };
         const summary = outcome.ok
           ? (typeof structured.summary === "string" ? structured.summary : `OK: ${tool.name} succeeded.`)
-          : `Error: ${structured.error && typeof structured.error === "object" && "message" in structured.error ? (structured.error as any).message : "Tool failed"}`;
-        return {
-          jsonrpc: "2.0",
-          id,
-          result: {
-            content: [{ type: "text", text: summary }],
-            structuredContent: structured,
-            isError: !outcome.ok,
-          },
-        };
+          : `Error: ${isObj(structured.error) && "message" in structured.error ? String(structured.error.message) : "Tool failed"}`;
+        return toolResult(id, summary, structured, !outcome.ok);
       } catch {
         // Provider errors may embed authenticated RPC URLs, headers, request
         // bodies or signatures. Even a truncated message/name is untrusted;
         // log only server-owned fields, never the thrown value or its cause.
         console.error("[mcp] tool_failed", { tool: tool.name, code: "UPSTREAM_ERROR" });
         const structured = { error: { code: "UPSTREAM_ERROR", message: "The tool failed while reading chain/provider data. Retry shortly." } };
-        return {
-          jsonrpc: "2.0",
-          id,
-          result: { content: [{ type: "text", text: "Error: The tool failed while reading chain/provider data. Retry shortly." }], structuredContent: structured, isError: true },
-        };
+        return toolResult(id, `Error: ${structured.error.message}`, structured, true);
       }
     }
     default:
