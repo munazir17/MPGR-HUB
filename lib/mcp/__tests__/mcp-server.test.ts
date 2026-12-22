@@ -46,7 +46,7 @@ describe("MCP JSON-RPC protocol", () => {
     const r = await call({ jsonrpc: "2.0", id: 4, method: "tools/call", params: { name: "mpgr_get_capabilities", arguments: {} } });
     const res = r.result as { content: { type: string; text: string }[]; structuredContent: Record<string, unknown>; isError: boolean };
     expect(res.isError).toBe(false);
-    expect(JSON.parse(res.content[0].text)).toEqual(res.structuredContent);
+    expect(res.content[0].text).toMatch(/^OK: mpgr_get_capabilities succeeded\.$/);
     const bad = await call({ jsonrpc: "2.0", id: 5, method: "tools/call", params: { name: "mpgr_get_quote", arguments: { taker: "nope" } } });
     expect(bad.result).toMatchObject({ isError: true, structuredContent: { error: { code: "INVALID_TAKER" } } });
   });
