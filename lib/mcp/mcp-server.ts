@@ -50,15 +50,19 @@ function validId(v: unknown): v is JsonRpcId {
 }
 
 /**
- * Builds a tool result. The text block carries the full JSON as well, because
- * some clients only pass `content` (not `structuredContent`) to the model.
+ * Builds a tool result. The first text block is the human summary; the second
+ * carries the full JSON, because some clients only pass `content` (not
+ * `structuredContent`) to the model.
  */
 function toolResult(id: JsonRpcId, summary: string, structured: Record<string, unknown>, isError: boolean): JsonRpcResponse {
   return {
     jsonrpc: "2.0",
     id,
     result: {
-      content: [{ type: "text", text: `${summary}\n${JSON.stringify(structured)}` }],
+      content: [
+        { type: "text", text: summary },
+        { type: "text", text: JSON.stringify(structured) },
+      ],
       structuredContent: structured,
       isError,
     },
