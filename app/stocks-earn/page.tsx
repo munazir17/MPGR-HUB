@@ -162,7 +162,7 @@ export default function StocksEarnPage() {
       <p className="mt-8 text-xs text-muted">
         Wallet: {address ?? "—"}. Collateral eligibility is a verified snapshot.
         Always confirm the live Aave reserve before supplying. Liquidation risk
-        applies when health factor < 1.
+        applies when health factor drops below 1.
       </p>
     </div>
   );
