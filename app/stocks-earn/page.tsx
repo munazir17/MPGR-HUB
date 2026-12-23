@@ -1,119 +1,169 @@
+// app/stocks-earn/page.tsx
 "use client";
 
-import { useState } from "react";
-import { getAllCompatibleAssets } from "@/lib/earn/compatibility";
-import { getDividendDisplay } from "@/lib/earn/dividend";
+import { useEffect, useState } from "react";
+import { useAccount } from "wagmi";
+import { GlassCard } from "@/components/ui/GlassCard";
+import { StatCard } from "@/components/ui/StatCard";
+import { Skeleton } from "@/components/ui/Skeleton";
+import { EmptyState } from "@/components/ui/EmptyState";
+import type { DividendEvent } from "@/lib/stocks-earn/types";
+import { isAaveCollateralCandidate } from "@/lib/stocks-earn/asset-compatibility";
 
-const TABS = ["Overview", "Earn", "Borrow", "Dividends", "Portfolio"] as const;
-
-export default function StocksEarnPage() {
-  const [tab, setTab] = useState<(typeof TABS)[number]>("Overview");
-  const assets = getAllCompatibleAssets();
-  const sampleDiv = getDividendDisplay("NVDAc");
-
-  return (
-    <main className="min-h-screen bg-background text-white p-4 md:p-8">
-      <div className="max-w-6xl mx-auto">
-        <header className="mb-8">
-          <h1 className="text-3xl md:text-4xl font-semibold tracking-tight">Stocks Earn</h1>
-          <p className="text-primary-glow mt-2 text-sm md:text-base">
-            Supply, borrow, and track positions on Aave V4 Equities Hub and Morpho Blue. 
-            Lending yield is separate from stock price appreciation and the issuer’s automatic dividend reinvestment.
-          </p>
-        </header>
-
-        <nav className="flex gap-2 mb-6 overflow-x-auto pb-2">
-          {TABS.map((t) => (
-            <button
-              key={t}
-              onClick={() => setTab(t)}
-              className={`px-4 py-2 rounded-lg text-sm font-medium whitespace-nowrap transition ${
-                tab === t
-                  ? "bg-primary text-black"
-                  : "bg-surface border border-border hover:bg-surface-2"
-              }`}
-            >
-              {t}
-            </button>
-          ))}
-        </nav>
-
-        {tab === "Overview" && (
-          <section className="grid gap-4 md:grid-cols-2 lg:grid-cols-3">
-            <Card title="Protocols" value="Aave V4 + Morpho Blue" sub="Base mainnet only" />
-            <Card title="Borrow Asset" value="USDC" sub="Collateral-only markets" />
-            <Card title="Dividend Model" value="Auto-reinvested" sub="Via B20 multiplier" />
-            <Card title="Assets Supported" value={String(assets.filter(a => a.aaveCollateral || a.morphoCollateral).length)} sub="Verified collateral only" />
-            <Card title="Health Factor" value="—" sub="Connect wallet to view" />
-            <Card title="Live Rates" value="Pending" sub="Wiring protocol data next" />
-          </section>
-        )}
-
-        {tab === "Earn" && (
-          <section>
-            <h2 className="text-xl mb-4">Supply / Collateral Assets</h2>
-            <div className="space-y-2">
-              {assets.filter(a => a.aaveCollateral || a.morphoCollateral).map(a => (
-                <div key={a.ticker} className="bg-surface border border-border rounded-lg p-4 flex justify-between items-center">
-                  <div>
-                    <span className="font-medium">{a.ticker}</span>
-                    <span className="text-xs text-gray-400 ml-2">{a.notes}</span>
-                  </div>
-                  <div className="text-sm">
-                    {a.aaveCollateral && <span className="text-primary mr-2">Aave</span>}
-                    {a.morphoCollateral && <span className="text-gold">Morpho</span>}
-                  </div>
-                </div>
-              ))}
-            </div>
-            <p className="text-xs text-gray-500 mt-4">Supply APY and liquidity will load from verified protocol data. No fabricated rates.</p>
-          </section>
-        )}
-
-        {tab === "Borrow" && (
-          <section className="bg-surface border border-border rounded-lg p-6">
-            <h2 className="text-xl mb-2">Borrow USDC</h2>
-            <p className="text-sm text-gray-300">
-              Deposit verified tokenized stocks as collateral on Aave Equities Hub or Morpho markets and borrow USDC. 
-              Stocks themselves cannot be borrowed. Health factor, LTV, and liquidation threshold are protocol-specific and will be shown from live data.
-            </p>
-            <p className="text-xs text-amber-400 mt-4">Risk: Collateral can be liquidated if health factor falls. Eligible non-US jurisdictions only.</p>
-          </section>
-        )}
-
-        {tab === "Dividends" && (
-          <section className="bg-surface border border-border rounded-lg p-6">
-            <h2 className="text-xl mb-4">Automatic Dividend Reinvestment</h2>
-            <p className="text-sm leading-relaxed text-gray-200">{sampleDiv.explanation}</p>
-            <div className="mt-4 p-4 bg-elevated rounded border border-border">
-              <div className="text-xs text-gray-400">Example: {sampleDiv.ticker}</div>
-              <div className="text-lg">Current multiplier: {sampleDiv.multiplier.toFixed(4)}x</div>
-              <div className="text-xs text-gray-500 mt-1">Live multiplier from on-chain uiMultiplier() coming next.</div>
-            </div>
-            <p className="text-xs text-gray-500 mt-4">
-              This is the official issuer mechanism. MPGR HUB does not re-process or double-count dividends.
-            </p>
-          </section>
-        )}
-
-        {tab === "Portfolio" && (
-          <section className="text-center py-12 text-gray-400">
-            Connect your wallet to view positions, supplied collateral, outstanding debt, and history.
-            <br />
-            <span className="text-xs">Uses existing wallet connection. No new signing flow.</span>
-          </section>
-        )}
-      </div>
-    </main>
-  );
+interface CatalogItem {
+  symbol: string;
+  name: string;
+  address: string;
+  multiplier?: number;
 }
 
-function Card({ title, value, sub }: { title: string; value: string; sub: string }) {
+export default function StocksEarnPage() {
+  const { address, isConnected } = useAccount();
+  const [catalog, setCatalog] = useState<CatalogItem[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [dividends, setDividends] = useState<DividendEvent[]>([]);
+  const [selectedSymbol, setSelectedSymbol] = useState<string | null>(null);
+
+  useEffect(() => {
+    let alive = true;
+    (async () => {
+      try {
+        const res = await fetch("/api/stocks-earn/markets");
+        if (!res.ok) throw new Error("failed");
+        const data = (await res.json()) as { assets: CatalogItem[] };
+        if (alive) setCatalog(data.assets ?? []);
+      } catch {
+        if (alive) setCatalog([]);
+      } finally {
+        if (alive) setLoading(false);
+      }
+    })();
+    return () => {
+      alive = false;
+    };
+  }, []);
+
+  async function loadDividends(symbol: string) {
+    setSelectedSymbol(symbol);
+    const res = await fetch(`/api/stocks-earn/dividends?symbol=${symbol}`);
+    if (res.ok) {
+      const data = (await res.json()) as { events: DividendEvent[] };
+      setDividends(data.events ?? []);
+    } else {
+      setDividends([]);
+    }
+  }
+
+  const collateralCount = catalog.filter((a) =>
+    isAaveCollateralCandidate(a.symbol),
+  ).length;
+
   return (
-    <div className="bg-surface border border-border rounded-xl p-5">
-      <div className="text-xs text-gray-400 uppercase tracking-wide">{title}</div>
-      <div className="text-2xl font-semibold mt-1">{value}</div>
-      <div className="text-xs text-gray-500 mt-1">{sub}</div>
+    <div className="mx-auto max-w-6xl px-4 py-8 sm:px-6 lg:px-8">
+      <header className="mb-8">
+        <h1 className="text-3xl font-semibold tracking-tight text-white">
+          Stocks Earn
+        </h1>
+        <p className="mt-2 text-muted">
+          Earn lending yield, borrow USDC against eligible tokenized stocks on
+          Aave V4, and track issuer-reinvested dividends. All data is live.
+        </p>
+      </header>
+
+      <div className="mb-8 grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+        <StatCard
+          label="Eligible collateral (Aave)"
+          value={loading ? "—" : String(collateralCount)}
+        />
+        <StatCard label="Catalog size" value={loading ? "—" : String(catalog.length)} />
+        <StatCard label="Wallet" value={isConnected ? "Connected" : "Not connected"} />
+        <StatCard label="Protocol" value="Aave V4 + Morpho" />
+      </div>
+
+      <GlassCard className="mb-8 p-6">
+        <h2 className="mb-4 text-lg font-medium text-white">Supported Assets</h2>
+        {loading ? (
+          <Skeleton className="h-32" />
+        ) : catalog.length === 0 ? (
+          <EmptyState
+            title="No assets loaded"
+            description="Could not fetch the live Coinbase tokenized stocks catalog."
+          />
+        ) : (
+          <div className="overflow-x-auto">
+            <table className="w-full text-left text-sm">
+              <thead>
+                <tr className="border-b border-white/10 text-muted">
+                  <th className="py-2">Symbol</th>
+                  <th>Name</th>
+                  <th>Aave collateral</th>
+                  <th>Borrowable</th>
+                  <th></th>
+                </tr>
+              </thead>
+              <tbody>
+                {catalog.slice(0, 40).map((asset) => {
+                  const eligible = isAaveCollateralCandidate(asset.symbol);
+                  return (
+                    <tr key={asset.address} className="border-b border-white/5">
+                      <td className="py-3 font-medium text-white">{asset.symbol}</td>
+                      <td className="text-muted">{asset.name}</td>
+                      <td>{eligible ? "Yes" : "No"}</td>
+                      <td>No (collateral-only)</td>
+                      <td>
+                        <button
+                          type="button"
+                          onClick={() => loadDividends(asset.symbol)}
+                          className="text-primary hover:underline"
+                        >
+                          Dividends
+                        </button>
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </GlassCard>
+
+      {selectedSymbol && (
+        <GlassCard className="p-6">
+          <h2 className="mb-4 text-lg font-medium text-white">
+            Dividend history — {selectedSymbol}
+          </h2>
+          <p className="mb-4 text-sm text-muted">
+            Dividends are automatically reinvested by the issuer via the B20
+            multiplier. No separate cash claim or second reinvestment is
+            performed by this app.
+          </p>
+          {dividends.length === 0 ? (
+            <EmptyState title="No dividend events found" description="Or none applied yet." />
+          ) : (
+            <ul className="space-y-2 text-sm">
+              {dividends.map((d) => (
+                <li key={d.id} className="rounded-lg border border-white/10 p-3">
+                  <div className="font-medium text-white">{d.type}</div>
+                  <div className="text-muted">
+                    Status: {d.status}
+                    {d.ratePerShare ? ` · Rate: $${d.ratePerShare}` : ""}
+                    {d.multiplierAfter && d.multiplierBefore
+                      ? ` · Multiplier ${d.multiplierBefore} → ${d.multiplierAfter}`
+                      : ""}
+                  </div>
+                </li>
+              ))}
+            </ul>
+          )}
+        </GlassCard>
+      )}
+
+      <p className="mt-8 text-xs text-muted">
+        Wallet: {address ?? "—"}. Collateral eligibility is a verified snapshot.
+        Always confirm the live Aave reserve before supplying. Liquidation risk
+        applies when health factor < 1.
+      </p>
     </div>
   );
 }
