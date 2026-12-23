@@ -3,6 +3,7 @@
 
 import { useEffect, useState } from "react";
 import { useAccount } from "wagmi";
+import { Coins, Wallet, Layers, Building2, Package, Percent } from "lucide-react";
 import { GlassCard } from "@/components/ui/GlassCard";
 import { StatCard } from "@/components/ui/StatCard";
 import { Skeleton } from "@/components/ui/Skeleton";
@@ -72,12 +73,23 @@ export default function StocksEarnPage() {
 
       <div className="mb-8 grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
         <StatCard
+          icon={Coins}
           label="Eligible collateral (Aave)"
           value={loading ? "—" : String(collateralCount)}
+          loading={loading}
         />
-        <StatCard label="Catalog size" value={loading ? "—" : String(catalog.length)} />
-        <StatCard label="Wallet" value={isConnected ? "Connected" : "Not connected"} />
-        <StatCard label="Protocol" value="Aave V4 + Morpho" />
+        <StatCard
+          icon={Layers}
+          label="Catalog size"
+          value={loading ? "—" : String(catalog.length)}
+          loading={loading}
+        />
+        <StatCard
+          icon={Wallet}
+          label="Wallet"
+          value={isConnected ? "Connected" : "Not connected"}
+        />
+        <StatCard icon={Building2} label="Protocol" value="Aave V4 + Morpho" />
       </div>
 
       <GlassCard className="mb-8 p-6">
@@ -86,6 +98,7 @@ export default function StocksEarnPage() {
           <Skeleton className="h-32" />
         ) : catalog.length === 0 ? (
           <EmptyState
+            icon={Package}
             title="No assets loaded"
             description="Could not fetch the live Coinbase tokenized stocks catalog."
           />
@@ -139,7 +152,11 @@ export default function StocksEarnPage() {
             performed by this app.
           </p>
           {dividends.length === 0 ? (
-            <EmptyState title="No dividend events found" description="Or none applied yet." />
+            <EmptyState
+              icon={Percent}
+              title="No dividend events found"
+              description="Or none applied yet."
+            />
           ) : (
             <ul className="space-y-2 text-sm">
               {dividends.map((d) => (
