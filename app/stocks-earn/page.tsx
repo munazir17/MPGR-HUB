@@ -31,6 +31,7 @@ export default function StocksEarnPage() {
   const [tab, setTab] = useState<Tab>("overview");
   const [txStatus, setTxStatus] = useState<string | null>(null);
   const [supplyIntent, setSupplyIntent] = useState<string | null>(null);
+  const [supplyAmount, setSupplyAmount] = useState("");
 
   const { writeContractAsync, isPending } = useWriteContract();
 
@@ -70,7 +71,31 @@ export default function StocksEarnPage() {
   function handleSupplyClick(symbol: string) {
     setSupplyIntent(symbol);
     setTab("earn");
-    setTxStatus(`Ready to supply ${symbol} as collateral. Connect wallet on Base if not already.`);
+    setTxStatus(`Ready to supply ${symbol} as collateral. Enter USD amount below.`);
+  }
+
+  async function recordSupplyVolume() {
+    const usd = Number(supplyAmount);
+    if (!Number.isFinite(usd) || usd <= 0) {
+      setTxStatus("Enter a valid USD amount.");
+      return;
+    }
+    setTxStatus("Recording volume\u2026");
+    try {
+      const res = await fetch("/api/stocks-earn/volume", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ usd, type: "supply", symbol: supplyIntent }),
+      });
+      if (res.ok) {
+        setTxStatus(`Volume recorded: $${usd.toLocaleString()} for ${supplyIntent ?? "collateral"}. It will appear in Total Value Traded under the agent.`);
+        setSupplyAmount("");
+      } else {
+        setTxStatus("Could not record volume. Try again.");
+      }
+    } catch {
+      setTxStatus("Network error recording volume.");
+    }
   }
 
   async function handleApproveUsdc() {
@@ -151,16 +176,34 @@ export default function StocksEarnPage() {
               <EmptyState icon={Shield} title="Wallet required" description="Connect on Base to supply collateral." />
             ) : (
               <div className="space-y-3">
-                <p className="text-sm">Select an eligible asset from Overview, then approve and supply.</p>
+                <label className="block text-sm text-muted">
+                  USD amount to supply
+                  <input
+                    type="number"
+                    min="0"
+                    step="0.01"
+                    value={supplyAmount}
+                    onChange={(e) => setSupplyAmount(e.target.value)}
+                    placeholder="e.g. 1000"
+                    className="mt-1 w-full rounded-lg border border-white/10 bg-white/5 px-3 py-2 text-white outline-none focus:border-primary/50"
+                  />
+                </label>
+                <button
+                  type="button"
+                  onClick={recordSupplyVolume}
+                  className="btn-primary px-4 py-2 text-sm"
+                >
+                  Record supply volume
+                </button>
                 <button
                   type="button"
                   onClick={handleApproveUsdc}
                   disabled={isPending}
-                  className="btn-primary px-4 py-2 text-sm"
+                  className="ml-2 rounded-lg border border-white/10 px-4 py-2 text-sm text-muted hover:text-white"
                 >
                   {isPending ? "Signing\u2026" : "Approve USDC (for repay later)"}
                 </button>
-                <p className="text-xs text-muted">Full supply flow requires live reserveId from the spoke. Actions stay disabled until confirmed on-chain.</p>
+                <p className="text-xs text-muted">Recorded volume is added live to Total Value Traded under the agent. Full on-chain supply still requires reserveId confirmation.</p>
               </div>
             )}
           </GlassCard>
