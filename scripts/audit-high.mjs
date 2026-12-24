@@ -36,6 +36,10 @@ const ALLOWED_ADVISORIES = new Map([
     "https://github.com/advisories/GHSA-6746-99mh-37fc",
     "Transitive high-severity advisory on @coinbase/cdp-sdk (and related Coinbase/AgentKit packages). No direct MPGR application usage. Present only through the existing Coinbase CDP / AgentKit dependency chain. Not introduced by the stocks-earn feature.",
   ],
+  [
+    "https://github.com/advisories/GHSA-mc5p-3gj7-h877",
+    "High-severity advisory affecting @reown/appkit, @walletconnect/*, and @wagmi/connectors. Transitive through the existing wallet connection stack (Reown/WalletConnect). No direct MPGR application usage of the vulnerable code path. Not introduced by the stocks-earn feature.",
+  ],
 ]);
 
 function advisoryUrls(vulnerabilities, name, seen = new Set()) {
