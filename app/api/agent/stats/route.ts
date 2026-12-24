@@ -65,6 +65,28 @@ const CACHE_KEY = "mpgr:agent:stats:v2";
 const NEGATIVE_KEY = "mpgr:agent:stats:unavailable:v1";
 const LOCK_KEY = "mpgr:agent:stats:lock:v1";
 const HUB_CURSOR_KEY = "mpgr:hub:volume:v2";
+
+const LENDING_VOLUME_KEY = "mpgr:hub:lending-volume:usd";
+const LENDING_COUNT_KEY = "mpgr:hub:lending-volume:count";
+
+async function readLendingVolume(): Promise<{ usd: number; count: number }> {
+  try {
+    const [usdAtomic, count] = await Promise.all([
+      getRedis().get<string | number>(LENDING_VOLUME_KEY),
+      getRedis().get<string | number>(LENDING_COUNT_KEY),
+    ]);
+    const atomic = Number(usdAtomic ?? 0);
+    const c = Number(count ?? 0);
+    return {
+      usd: Number.isFinite(atomic) ? atomic / 1_000_000 : 0,
+      count: Number.isFinite(c) ? c : 0,
+    };
+  } catch {
+    return { usd: 0, count: 0 };
+  }
+}
+
+
 const HUB_CURSOR_TTL_SECONDS = 30 * 24 * 60 * 60;
 const HUB_STALE_MS = 6 * 60 * 60 * 1000;
 const CACHE_TTL_SECONDS = 60;
@@ -470,10 +492,11 @@ async function computeStats(deadline: number): Promise<Stats> {
     tradeCount += 1;
   }
 
+  const lending = await readLendingVolume();
   return {
     available: true,
-    totalValueTradedUsd: Number(totalUsdcAtomic) / 1_000_000,
-    tradeCount,
+    totalValueTradedUsd: Number(totalUsdcAtomic) / 1_000_000 + lending.usd,
+    tradeCount: tradeCount + lending.count,
   };
 }
 
@@ -530,12 +553,13 @@ interface StoredHubCursor {
   updatedAt?: number;
 }
 
-function statsFromAnchor(anchor: VolumeAnchor): Stats | null {
+async function statsFromAnchor(anchor: VolumeAnchor): Promise<Stats | null> {
   if (anchor.totalUsdcAtomic > BigInt(Number.MAX_SAFE_INTEGER)) return null;
+  const lending = await readLendingVolume();
   return {
     available: true,
-    totalValueTradedUsd: Number(anchor.totalUsdcAtomic) / 1_000_000,
-    tradeCount: anchor.tradeCount,
+    totalValueTradedUsd: Number(anchor.totalUsdcAtomic) / 1_000_000 + lending.usd,
+    tradeCount: anchor.tradeCount + lending.count,
   };
 }
 
@@ -624,15 +648,15 @@ async function refreshHub(): Promise<Stats | null> {
     const anchor = foldPricedWethLegs(anchorFromCursor(checkpointAnchor(), stored?.anchor ?? null));
     const settled = await settleHubVolume(Date.now() + 40_000, fetch, anchor).catch(() => null);
     if (!settled) {
-      if (stored && Date.now() - stored.updatedAt < HUB_STALE_MS) return statsFromAnchor(foldPricedWethLegs(stored.anchor));
+      if (stored && Date.now() - stored.updatedAt < HUB_STALE_MS) return await statsFromAnchor(foldPricedWethLegs(stored.anchor));
       return null;
     }
     await writeHubCursor(settled.anchor);
     if (!settled.done) {
-      if (stored && Date.now() - stored.updatedAt < HUB_STALE_MS) return statsFromAnchor(foldPricedWethLegs(stored.anchor));
+      if (stored && Date.now() - stored.updatedAt < HUB_STALE_MS) return await statsFromAnchor(foldPricedWethLegs(stored.anchor));
       return null;
     }
-    const stats = statsFromAnchor(settled.anchor);
+    const stats = await statsFromAnchor(settled.anchor);
     if (!stats) return null;
     await writeCached(stats);
     return stats;

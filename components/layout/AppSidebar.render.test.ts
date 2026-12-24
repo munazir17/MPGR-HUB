@@ -8,6 +8,7 @@ import { renderToString } from "react-dom/server";
 // information architecture. The sidebar is deliberately short —
 // exactly these entries:
 //
+//   TRADING:   PaigerSwap, Stocks Earn
 //   REWARDS:   Reward Hub, Leaderboard, Campaigns
 //   PLAY:      Games, MPGR Run
 //   ECOSYSTEM: Staking, Token Lock, Burn, $MPGR
@@ -36,6 +37,7 @@ const { AppSidebar } = await import("@/components/layout/AppSidebar");
 
 const EXPECTED_ENTRIES: Record<string, string> = {
   "PaigerSwap": "/swap",
+  "Stocks Earn": "/stocks-earn",
   "Reward Hub": "/rewards",
   Leaderboard: "/leaderboard",
   Campaigns: "/campaigns",
@@ -74,7 +76,7 @@ describe("AppSidebar (rendered)", () => {
 
   it("contains exactly the requested navigation entries", () => {
     const hrefs = [...html.matchAll(/href="([^"]+)"/g)].map((m) => m[1]);
-    // BrandMark's home link + the ten entries (order-insensitive).
+    // BrandMark's home link + the entries (order-insensitive).
     expect([...hrefs].sort()).toEqual(["/", ...Object.values(EXPECTED_ENTRIES)].sort());
     for (const [label, href] of Object.entries(EXPECTED_ENTRIES)) {
       expect(html).toContain(`>${label}<`);
@@ -97,9 +99,8 @@ describe("AppSidebar (rendered)", () => {
     expect(html).not.toContain('href="/privacy"');
   });
 
-  it("has no Stocks entry — the agent on Home is the stocks experience", () => {
+  it("has no Agent entry — the agent on Home is the stocks experience", () => {
     expect(html).not.toContain('href="/agent"');
-    expect(html).not.toContain(">Stocks<");
   });
 
   it("keeps the wallet reachable inside the drawer", () => {
