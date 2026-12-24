@@ -18,6 +18,7 @@ import { Bot, Coins, Network } from "lucide-react";
 import { GlassCard } from "@/components/ui/GlassCard";
 import { APP_NAME } from "@/lib/site";
 import { AgentVolumeStat } from "@/components/features/agent/AgentVolumeStat";
+import { StocksEarnMarkets } from "@/components/features/stocks-earn/StocksEarnMarkets";
 import {
   STOCKS_AGENT_DISCLAIMER,
   STOCKS_AGENT_SIGN_LINE,
@@ -50,7 +51,13 @@ export function HomeInfoSection() {
       data-testid="home-info-section"
     >
       <AgentVolumeStat />
-      <div className="mx-auto mt-8 max-w-3xl text-center">
+
+      {/* Premium Aave-style Stocks Earn markets — below the volume stat */}
+      <div className="mt-12">
+        <StocksEarnMarkets />
+      </div>
+
+      <div className="mx-auto mt-12 max-w-3xl text-center">
         <p className="eyebrow">{APP_NAME}</p>
         <h2 className="display-l mt-3 text-[28px] text-white md:text-4xl md:leading-[44px]">
           Build. Explore. Trade. Earn with AI on Base.
