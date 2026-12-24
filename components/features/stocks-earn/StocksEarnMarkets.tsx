@@ -17,12 +17,17 @@ function formatApy(n: number | null): string {
   return `${n.toFixed(2)}%`;
 }
 
-export function StocksEarnMarkets() {
+interface StocksEarnMarketsProps {
+  /** When provided (on /stocks-earn), Supply switches to Earn tab with the symbol. */
+  onSupply?: (symbol: string) => void;
+}
+
+export function StocksEarnMarkets({ onSupply }: StocksEarnMarketsProps) {
   const stocks = AAVE_MARKETS_SNAPSHOT.filter((a) => a.isCollateral);
   const usdc = AAVE_MARKETS_SNAPSHOT.find((a) => a.symbol === "USDC");
 
   return (
-    <section className="mx-auto w-full max-w-[1120px] px-4 py-10 sm:px-6 lg:px-8">
+    <section className="mx-auto w-full max-w-[1120px] px-4 py-6 sm:px-6 lg:px-8">
       <div className="mb-6 flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
         <div>
           <p className="text-xs font-medium uppercase tracking-wider text-primary">Powered by Aave V4</p>
@@ -33,12 +38,14 @@ export function StocksEarnMarkets() {
             Eligible Coinbase tokenized stocks on Base as collateral. Stocks are collateral-only. Only USDC is borrowable.
           </p>
         </div>
-        <Link
-          href="/stocks-earn"
-          className="inline-flex items-center gap-1.5 rounded-full bg-primary/15 px-4 py-2 text-sm font-medium text-primary hover:bg-primary/25"
-        >
-          Open full market <TrendingUp className="h-4 w-4" />
-        </Link>
+        {!onSupply && (
+          <Link
+            href="/stocks-earn"
+            className="inline-flex items-center gap-1.5 rounded-full bg-primary/15 px-4 py-2 text-sm font-medium text-primary hover:bg-primary/25"
+          >
+            Open full market <TrendingUp className="h-4 w-4" />
+          </Link>
+        )}
       </div>
 
       {/* Market overview stats */}
@@ -111,7 +118,7 @@ export function StocksEarnMarkets() {
               </div>
               <div className="flex justify-between">
                 <span className="text-muted">Supply APY</span>
-                <span className="text-muted">0.00%</span>
+                <span className="tabular-nums text-white">0.00%</span>
               </div>
               <div className="flex justify-between">
                 <span className="text-muted">Collateral Factor</span>
@@ -122,12 +129,22 @@ export function StocksEarnMarkets() {
             </div>
 
             <div className="mt-4 flex gap-2">
-              <Link
-                href="/stocks-earn"
-                className="flex flex-1 items-center justify-center gap-1.5 rounded-lg bg-primary/15 py-2 text-xs font-medium text-primary hover:bg-primary/25"
-              >
-                <ArrowDownToLine className="h-3.5 w-3.5" /> Supply
-              </Link>
+              {onSupply ? (
+                <button
+                  type="button"
+                  onClick={() => onSupply(asset.symbol)}
+                  className="flex flex-1 items-center justify-center gap-1.5 rounded-lg bg-primary/15 py-2 text-xs font-medium text-primary hover:bg-primary/25"
+                >
+                  <ArrowDownToLine className="h-3.5 w-3.5" /> Supply
+                </button>
+              ) : (
+                <Link
+                  href="/stocks-earn"
+                  className="flex flex-1 items-center justify-center gap-1.5 rounded-lg bg-primary/15 py-2 text-xs font-medium text-primary hover:bg-primary/25"
+                >
+                  <ArrowDownToLine className="h-3.5 w-3.5" /> Supply
+                </Link>
+              )}
               <button
                 type="button"
                 disabled
