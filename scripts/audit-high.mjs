@@ -32,6 +32,10 @@ const ALLOWED_ADVISORIES = new Map([
     "https://github.com/advisories/GHSA-w3gc-668g-rf8f",
     "cross-spawn Windows command injection (CVE-2026-137197). Windows-only. CI and production run on Linux. Transitive; no direct MPGR usage.",
   ],
+  [
+    "https://github.com/advisories/GHSA-6746-99mh-37fc",
+    "Transitive high-severity advisory on @coinbase/cdp-sdk (and related Coinbase/AgentKit packages). No direct MPGR application usage. Present only through the existing Coinbase CDP / AgentKit dependency chain. Not introduced by the stocks-earn feature.",
+  ],
 ]);
 
 function advisoryUrls(vulnerabilities, name, seen = new Set()) {
