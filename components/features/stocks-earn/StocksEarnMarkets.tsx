@@ -2,7 +2,7 @@
 "use client";
 
 import Link from "next/link";
-import { ArrowDownToLine, Banknote, TrendingUp, Layers } from "lucide-react";
+import { ArrowDownToLine, Banknote, TrendingUp } from "lucide-react";
 import { GlassCard } from "@/components/ui/GlassCard";
 import { AAVE_MARKETS_SNAPSHOT, AAVE_TOTAL_SUPPLIED, AAVE_TOTAL_BORROWED } from "@/lib/stocks-earn/aave-markets";
 
@@ -13,7 +13,7 @@ function formatUsd(n: number): string {
 }
 
 function formatApy(n: number | null): string {
-  if (n === null) return "—";
+  if (n === null) return "\u2014";
   return `${n.toFixed(2)}%`;
 }
 
@@ -25,7 +25,7 @@ export function StocksEarnMarkets() {
     <section className="mx-auto w-full max-w-[1120px] px-4 py-10 sm:px-6 lg:px-8">
       <div className="mb-6 flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
         <div>
-          <p className="text-xs font-medium uppercase tracking-wider text-primary">Aave V4 Equities Hub</p>
+          <p className="text-xs font-medium uppercase tracking-wider text-primary">Powered by Aave V4</p>
           <h2 className="mt-1 text-2xl font-semibold tracking-tight text-white md:text-3xl">
             Supply Stocks. Borrow USDC.
           </h2>
@@ -57,7 +57,7 @@ export function StocksEarnMarkets() {
         </GlassCard>
       </div>
 
-      {/* USDC card first — the only borrowable */}
+      {/* USDC card first \u2014 the only borrowable */}
       {usdc && (
         <GlassCard className="mb-6 p-5 md:p-6">
           <div className="flex flex-col gap-4 md:flex-row md:items-center md:justify-between">
@@ -116,7 +116,7 @@ export function StocksEarnMarkets() {
               <div className="flex justify-between">
                 <span className="text-muted">Collateral Factor</span>
                 <span className="tabular-nums text-white">
-                  {asset.collateralFactor ? `${(asset.collateralFactor * 100).toFixed(0)}%` : "—"}
+                  {asset.collateralFactor ? `${(asset.collateralFactor * 100).toFixed(0)}%` : "\u2014"}
                 </span>
               </div>
             </div>
@@ -141,8 +141,8 @@ export function StocksEarnMarkets() {
         ))}
       </div>
 
-      <p className="mt-6 text-center text-[11px] text-muted/70">
-        Data snapshot from Aave V4 Base Equities Hub. Stocks cannot be borrowed. Connect wallet on Base to supply.
+      <p className="mt-6 text-center text-[11px] leading-relaxed text-muted/70">
+        Powered by Aave V4 Equities Hub on Base. Data is a market snapshot. Stocks are collateral-only and cannot be borrowed.\n        Not financial advice. Availability depends on your jurisdiction. Always confirm live status on-chain before supplying.
       </p>
     </section>
   );
