@@ -14,13 +14,16 @@ export async function GET() {
       return NextResponse.json({ assets: [], error: "upstream" }, { status: 200 });
     }
     const data = (await res.json()) as {
-      tokens?: { symbol: string; name: string; contract_address: string; multiplier?: number }[];
+      tokens?: { symbol: string; name: string; contract_address: string; multiplier?: number; decimals?: number; nav_price?: number; nav_price_updated_at?: string }[];
     };
     const assets = (data.tokens ?? []).map((t) => ({
       symbol: t.symbol,
       name: t.name,
       address: t.contract_address,
       multiplier: t.multiplier,
+      decimals: t.decimals,
+      navPrice: t.nav_price,
+      navPriceUpdatedAt: t.nav_price_updated_at,
     }));
     return NextResponse.json({ assets });
   } catch {
