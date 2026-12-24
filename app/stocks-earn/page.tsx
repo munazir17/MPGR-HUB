@@ -17,6 +17,9 @@ interface CatalogItem {
   name: string;
   address: string;
   multiplier?: number;
+  decimals?: number;
+  navPrice?: number;
+  navPriceUpdatedAt?: string;
 }
 
 type Tab = "overview" | "earn" | "borrow" | "dividends" | "portfolio";
@@ -71,16 +74,36 @@ export default function StocksEarnPage() {
   function handleSupplyClick(symbol: string) {
     setSupplyIntent(symbol);
     setTab("earn");
-    setTxStatus(`Ready to supply ${symbol} as collateral. Enter USD amount below.`);
+    setTxStatus(`Ready to supply ${symbol} as collateral. Enter B20 token amount below.`);
   }
 
+  const selectedAsset = catalog.find((asset) => asset.symbol === supplyIntent);
+  const tokenAmount = Number(supplyAmount);
+  const referencePrice = Number(selectedAsset?.navPrice);
+  const priceUpdatedAt = selectedAsset?.navPriceUpdatedAt
+    ? Date.parse(selectedAsset.navPriceUpdatedAt)
+    : Number.NaN;
+  const hasFreshReferencePrice =
+    Number.isFinite(referencePrice) &&
+    referencePrice > 0 &&
+    Number.isFinite(priceUpdatedAt) &&
+    Date.now() - priceUpdatedAt <= 24 * 60 * 60 * 1000;
+
   async function recordSupplyVolume() {
-    const usd = Number(supplyAmount);
-    if (!Number.isFinite(usd) || usd <= 0) {
-      setTxStatus("Enter a valid USD amount.");
+    if (!Number.isFinite(tokenAmount) || tokenAmount <= 0) {
+      setTxStatus(`Enter a valid ${supplyIntent ?? "stock"} token amount.`);
       return;
     }
-    setTxStatus("Recording volume\u2026");
+    if (!hasFreshReferencePrice) {
+      setTxStatus("A fresh Coinbase NAV reference price is unavailable. Volume was not recorded.");
+      return;
+    }
+    const usd = tokenAmount * referencePrice;
+    if (!Number.isFinite(usd) || usd <= 0 || usd > 10_000_000) {
+      setTxStatus("Calculated USD value is outside the supported range.");
+      return;
+    }
+    setTxStatus("Recording volume…");
     try {
       const res = await fetch("/api/stocks-earn/volume", {
         method: "POST",
@@ -88,7 +111,7 @@ export default function StocksEarnPage() {
         body: JSON.stringify({ usd, type: "supply", symbol: supplyIntent }),
       });
       if (res.ok) {
-        setTxStatus(`Volume recorded: $${usd.toLocaleString()} for ${supplyIntent ?? "collateral"}. It will appear in Total Value Traded under the agent.`);
+        setTxStatus(`Volume recorded: ${tokenAmount.toLocaleString()} ${supplyIntent} (reference value $${usd.toLocaleString()}). It will appear in Total Value Traded under the agent.`);
         setSupplyAmount("");
       } else {
         setTxStatus("Could not record volume. Try again.");
@@ -177,20 +200,36 @@ export default function StocksEarnPage() {
             ) : (
               <div className="space-y-3">
                 <label className="block text-sm text-muted">
-                  USD amount to supply
+                  B20 token amount to supply
                   <input
                     type="number"
                     min="0"
                     step="0.01"
                     value={supplyAmount}
                     onChange={(e) => setSupplyAmount(e.target.value)}
-                    placeholder="e.g. 1000"
+                    placeholder="e.g. 1"
                     className="mt-1 w-full rounded-lg border border-white/10 bg-white/5 px-3 py-2 text-white outline-none focus:border-primary/50"
                   />
                 </label>
+                {selectedAsset?.multiplier && Number.isFinite(tokenAmount) && tokenAmount > 0 && (
+                  <p className="text-xs text-muted">
+                    Share equivalent: {(tokenAmount * selectedAsset.multiplier).toLocaleString(undefined, { maximumFractionDigits: 6 })} shares
+                  </p>
+                )}
+                {hasFreshReferencePrice && Number.isFinite(tokenAmount) && tokenAmount > 0 && (
+                  <p className="text-xs text-muted">
+                    Estimated reference value: ${(tokenAmount * referencePrice).toLocaleString(undefined, { maximumFractionDigits: 2 })} USD
+                  </p>
+                )}
+                {!hasFreshReferencePrice && (
+                  <p className="text-xs text-amber-200">
+                    Coinbase NAV price is missing or older than 24 hours; volume recording is paused.
+                  </p>
+                )}
                 <button
                   type="button"
                   onClick={recordSupplyVolume}
+                  disabled={!hasFreshReferencePrice}
                   className="btn-primary px-4 py-2 text-sm"
                 >
                   Record supply volume
