@@ -8,6 +8,7 @@ import { GlassCard } from "@/components/ui/GlassCard";
 import { StatCard } from "@/components/ui/StatCard";
 import { Skeleton } from "@/components/ui/Skeleton";
 import { EmptyState } from "@/components/ui/EmptyState";
+import { StocksEarnMarkets } from "@/components/features/stocks-earn/StocksEarnMarkets";
 import type { DividendEvent } from "@/lib/stocks-earn/types";
 import { isAaveCollateralCandidate } from "@/lib/stocks-earn/asset-compatibility";
 import { AAVE_SPOKE, USDC, prepareApprove } from "@/lib/stocks-earn/aave-adapter";
@@ -137,48 +138,7 @@ export default function StocksEarnPage() {
             <StatCard icon={Wallet} label="Wallet" value={isConnected ? "Connected" : "Not connected"} />
             <StatCard icon={Building2} label="Protocol" value="Aave V4 + Morpho" />
           </div>
-          <GlassCard className="p-6">
-            <h2 className="mb-4 text-lg font-medium text-white">Supported Assets</h2>
-            {loading ? (
-              <Skeleton className="h-32" />
-            ) : catalog.length === 0 ? (
-              <EmptyState icon={Package} title="No assets loaded" description="Could not fetch the live Coinbase tokenized stocks catalog." />
-            ) : (
-              <div className="overflow-x-auto">
-                <table className="w-full text-left text-sm">
-                  <thead>
-                    <tr className="border-b border-white/10 text-muted">
-                      <th className="py-2">Symbol</th>
-                      <th>Name</th>
-                      <th>Aave collateral</th>
-                      <th>Actions</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {catalog.slice(0, 40).map((asset) => {
-                      const eligible = isAaveCollateralCandidate(asset.symbol);
-                      return (
-                        <tr key={asset.address} className="border-b border-white/5">
-                          <td className="py-3 font-medium text-white">{asset.symbol}</td>
-                          <td className="text-muted">{asset.name}</td>
-                          <td>{eligible ? "Yes" : "No"}</td>
-                          <td>
-                            <button
-                              type="button"
-                              onClick={() => loadDividends(asset.symbol)}
-                              className="text-primary hover:underline"
-                            >
-                              Dividends
-                            </button>
-                          </td>
-                        </tr>
-                      );
-                    })}
-                  </tbody>
-                </table>
-              </div>
-            )}
-          </GlassCard>
+          <StocksEarnMarkets />
         </>
       )}
 
