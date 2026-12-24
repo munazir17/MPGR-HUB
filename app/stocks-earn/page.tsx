@@ -4,6 +4,7 @@
 import { useEffect, useState } from "react";
 import { useAccount, useChainId, useWriteContract } from "wagmi";
 import { Coins, Wallet, Layers, Percent, ArrowDownToLine, Banknote, Shield } from "lucide-react";
+import { Navbar } from "@/components/Navbar";
 import { GlassCard } from "@/components/ui/GlassCard";
 import { EmptyState } from "@/components/ui/EmptyState";
 import { StocksEarnMarkets } from "@/components/features/stocks-earn/StocksEarnMarkets";
@@ -29,6 +30,7 @@ export default function StocksEarnPage() {
   const [selectedSymbol, setSelectedSymbol] = useState<string | null>(null);
   const [tab, setTab] = useState<Tab>("overview");
   const [txStatus, setTxStatus] = useState<string | null>(null);
+  const [supplyIntent, setSupplyIntent] = useState<string | null>(null);
 
   const { writeContractAsync, isPending } = useWriteContract();
 
@@ -65,6 +67,12 @@ export default function StocksEarnPage() {
 
   const onBase = chainId === base.id;
 
+  function handleSupplyClick(symbol: string) {
+    setSupplyIntent(symbol);
+    setTab("earn");
+    setTxStatus(`Ready to supply ${symbol} as collateral. Connect wallet on Base if not already.`);
+  }
+
   async function handleApproveUsdc() {
     if (!address || !onBase) return;
     setTxStatus("Approving USDC\u2026");
@@ -87,133 +95,139 @@ export default function StocksEarnPage() {
   ];
 
   return (
-    <div className="mx-auto max-w-6xl px-4 py-8 sm:px-6 lg:px-8">
-      <header className="mb-6">
-        <h1 className="text-3xl font-semibold tracking-tight text-white">Stocks Earn</h1>
-        <p className="mt-2 text-muted">
-          Supply eligible tokenized stocks as collateral, borrow USDC, and track issuer-reinvested dividends on Aave V4 + Morpho. All actions are signed by your wallet.
-        </p>
-      </header>
-
-      {!isConnected && (
-        <GlassCard className="mb-6 p-4 text-sm text-amber-200">
-          Connect your wallet on Base to supply, borrow, or view positions.
-        </GlassCard>
-      )}
-      {isConnected && !onBase && (
-        <GlassCard className="mb-6 p-4 text-sm text-amber-200">
-          Switch to Base mainnet to interact with Aave V4 Equities Hub.
-        </GlassCard>
-      )}
-
-      <div className="mb-6 flex flex-wrap gap-2 border-b border-white/10 pb-2">
-        {tabs.map((t) => (
-          <button
-            key={t.id}
-            type="button"
-            onClick={() => setTab(t.id)}
-            className={`flex items-center gap-1.5 rounded-full px-3 py-1.5 text-sm ${
-              tab === t.id ? "bg-primary/20 text-white" : "text-muted hover:text-white"
-            }`}
-          >
-            <t.icon className="h-4 w-4" />
-            {t.label}
-          </button>
-        ))}
-      </div>
-
-      {txStatus && (
-        <GlassCard className="mb-4 p-3 text-sm text-primary">{txStatus}</GlassCard>
-      )}
-
-      {tab === "overview" && <StocksEarnMarkets />}
-
-      {tab === "earn" && (
-        <GlassCard className="p-6">
-          <h2 className="mb-2 text-lg font-medium text-white">Supply as Collateral</h2>
-          <p className="mb-4 text-sm text-muted">
-            Stocks are collateral-only on Aave V4 Equities Hub. Supply eligible B20 tokens, then borrow USDC against them.
+    <>
+      <Navbar />
+      <div className="mx-auto max-w-6xl px-4 py-8 sm:px-6 lg:px-8">
+        <header className="mb-6">
+          <h1 className="text-3xl font-semibold tracking-tight text-white">Stocks Earn</h1>
+          <p className="mt-2 text-muted">
+            Supply eligible tokenized stocks as collateral, borrow USDC, and track issuer-reinvested dividends on Aave V4 + Morpho. All actions are signed by your wallet.
           </p>
-          {!isConnected || !onBase ? (
-            <EmptyState icon={Shield} title="Wallet required" description="Connect on Base to supply collateral." />
-          ) : (
-            <div className="space-y-3">
-              <p className="text-sm">Select an eligible asset from Overview, then approve and supply.</p>
-              <button
-                type="button"
-                onClick={handleApproveUsdc}
-                disabled={isPending}
-                className="btn-primary px-4 py-2 text-sm"
-              >
-                {isPending ? "Signing\u2026" : "Approve USDC (for repay later)"}
-              </button>
-              <p className="text-xs text-muted">Full supply flow requires live reserveId from the spoke. Actions stay disabled until confirmed on-chain.</p>
-            </div>
-          )}
-        </GlassCard>
-      )}
+        </header>
 
-      {tab === "borrow" && (
-        <GlassCard className="p-6">
-          <h2 className="mb-2 text-lg font-medium text-white">Borrow USDC</h2>
-          <p className="mb-4 text-sm text-muted">
-            Only USDC is borrowable. Health factor is shown after you have a position. Liquidation risk applies when health factor drops below 1.
-          </p>
-          {!isConnected || !onBase ? (
-            <EmptyState icon={Banknote} title="Connect to borrow" description="Switch to Base and connect your wallet." />
-          ) : (
-            <p className="text-sm text-muted">Borrow UI will enable once your collateral position is read from the spoke.</p>
-          )}
-        </GlassCard>
-      )}
+        {!isConnected && (
+          <GlassCard className="mb-6 p-4 text-sm text-amber-200">
+            Connect your wallet on Base to supply, borrow, or view positions.
+          </GlassCard>
+        )}
+        {isConnected && !onBase && (
+          <GlassCard className="mb-6 p-4 text-sm text-amber-200">
+            Switch to Base mainnet to interact with Aave V4 Equities Hub.
+          </GlassCard>
+        )}
 
-      {tab === "dividends" && (
-        <GlassCard className="p-6">
-          <h2 className="mb-4 text-lg font-medium text-white">
-            Dividend history {selectedSymbol ? `\u2014 ${selectedSymbol}` : ""}
-          </h2>
-          <p className="mb-4 text-sm text-muted">
-            Dividends are automatically reinvested by the issuer via the B20 multiplier. No separate cash claim.
-          </p>
-          {!selectedSymbol ? (
-            <EmptyState icon={Percent} title="Pick a symbol" description="Click Dividends on any asset in Overview." />
-          ) : dividends.length === 0 ? (
-            <EmptyState icon={Percent} title="No dividend events found" description="Or none applied yet." />
-          ) : (
-            <ul className="space-y-2 text-sm">
-              {dividends.map((d) => (
-                <li key={d.id} className="rounded-lg border border-white/10 p-3">
-                  <div className="font-medium text-white">{d.type}</div>
-                  <div className="text-muted">
-                    Status: {d.status}
-                    {d.ratePerShare ? ` \u00b7 Rate: $${d.ratePerShare}` : ""}
-                    {d.multiplierAfter && d.multiplierBefore
-                      ? ` \u00b7 Multiplier ${d.multiplierBefore} \u2192 ${d.multiplierAfter}`
-                      : ""}
-                  </div>
-                </li>
-              ))}
-            </ul>
-          )}
-        </GlassCard>
-      )}
+        <div className="mb-6 flex flex-wrap gap-2 border-b border-white/10 pb-2">
+          {tabs.map((t) => (
+            <button
+              key={t.id}
+              type="button"
+              onClick={() => setTab(t.id)}
+              className={`flex items-center gap-1.5 rounded-full px-3 py-1.5 text-sm ${
+                tab === t.id ? "bg-primary/20 text-white" : "text-muted hover:text-white"
+              }`}
+            >
+              <t.icon className="h-4 w-4" />
+              {t.label}
+            </button>
+          ))}
+        </div>
 
-      {tab === "portfolio" && (
-        <GlassCard className="p-6">
-          <h2 className="mb-2 text-lg font-medium text-white">Your Positions</h2>
-          {!isConnected ? (
-            <EmptyState icon={Wallet} title="Connect wallet" description="Positions load from the Aave spoke once connected on Base." />
-          ) : (
-            <p className="text-sm text-muted">
-              Health factor and balances will appear here after live spoke reads are wired. Current snapshot uses the verified collateral list.
+        {txStatus && (
+          <GlassCard className="mb-4 p-3 text-sm text-primary">{txStatus}</GlassCard>
+        )}
+
+        {tab === "overview" && <StocksEarnMarkets onSupply={handleSupplyClick} />}
+
+        {tab === "earn" && (
+          <GlassCard className="p-6">
+            <h2 className="mb-2 text-lg font-medium text-white">Supply as Collateral</h2>
+            <p className="mb-4 text-sm text-muted">
+              Stocks are collateral-only on Aave V4 Equities Hub. Supply eligible B20 tokens, then borrow USDC against them.
             </p>
-          )}
-        </GlassCard>
-      )}
+            {supplyIntent && (
+              <p className="mb-3 text-sm text-primary">Selected: {supplyIntent}</p>
+            )}
+            {!isConnected || !onBase ? (
+              <EmptyState icon={Shield} title="Wallet required" description="Connect on Base to supply collateral." />
+            ) : (
+              <div className="space-y-3">
+                <p className="text-sm">Select an eligible asset from Overview, then approve and supply.</p>
+                <button
+                  type="button"
+                  onClick={handleApproveUsdc}
+                  disabled={isPending}
+                  className="btn-primary px-4 py-2 text-sm"
+                >
+                  {isPending ? "Signing\u2026" : "Approve USDC (for repay later)"}
+                </button>
+                <p className="text-xs text-muted">Full supply flow requires live reserveId from the spoke. Actions stay disabled until confirmed on-chain.</p>
+              </div>
+            )}
+          </GlassCard>
+        )}
 
-      <p className="mt-8 text-xs text-muted">
-        Wallet: {address ?? "\u2014"}. Always confirm live Aave reserve status before supplying. This app never holds your keys.
-      </p>
-    </div>
+        {tab === "borrow" && (
+          <GlassCard className="p-6">
+            <h2 className="mb-2 text-lg font-medium text-white">Borrow USDC</h2>
+            <p className="mb-4 text-sm text-muted">
+              Only USDC is borrowable. Health factor is shown after you have a position. Liquidation risk applies when health factor drops below 1.
+            </p>
+            {!isConnected || !onBase ? (
+              <EmptyState icon={Banknote} title="Connect to borrow" description="Switch to Base and connect your wallet." />
+            ) : (
+              <p className="text-sm text-muted">Borrow UI will enable once your collateral position is read from the spoke.</p>
+            )}
+          </GlassCard>
+        )}
+
+        {tab === "dividends" && (
+          <GlassCard className="p-6">
+            <h2 className="mb-4 text-lg font-medium text-white">
+              Dividend history {selectedSymbol ? `\u2014 ${selectedSymbol}` : ""}
+            </h2>
+            <p className="mb-4 text-sm text-muted">
+              Dividends are automatically reinvested by the issuer via the B20 multiplier. No separate cash claim.
+            </p>
+            {!selectedSymbol ? (
+              <EmptyState icon={Percent} title="Pick a symbol" description="Click Dividends on any asset in Overview." />
+            ) : dividends.length === 0 ? (
+              <EmptyState icon={Percent} title="No dividend events found" description="Or none applied yet." />
+            ) : (
+              <ul className="space-y-2 text-sm">
+                {dividends.map((d) => (
+                  <li key={d.id} className="rounded-lg border border-white/10 p-3">
+                    <div className="font-medium text-white">{d.type}</div>
+                    <div className="text-muted">
+                      Status: {d.status}
+                      {d.ratePerShare ? ` \u00b7 Rate: $${d.ratePerShare}` : ""}
+                      {d.multiplierAfter && d.multiplierBefore
+                        ? ` \u00b7 Multiplier ${d.multiplierBefore} \u2192 ${d.multiplierAfter}`
+                        : ""}
+                    </div>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </GlassCard>
+        )}
+
+        {tab === "portfolio" && (
+          <GlassCard className="p-6">
+            <h2 className="mb-2 text-lg font-medium text-white">Your Positions</h2>
+            {!isConnected ? (
+              <EmptyState icon={Wallet} title="Connect wallet" description="Positions load from the Aave spoke once connected on Base." />
+            ) : (
+              <p className="text-sm text-muted">
+                Health factor and balances will appear here after live spoke reads are wired. Current snapshot uses the verified collateral list.
+              </p>
+            )}
+          </GlassCard>
+        )}
+
+        <p className="mt-8 text-xs text-muted">
+          Wallet: {address ?? "\u2014"}. Always confirm live Aave reserve status before supplying. This app never holds your keys.
+        </p>
+      </div>
+    </>
   );
 }
