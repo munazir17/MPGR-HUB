@@ -3,9 +3,10 @@
 // User always signs; we never hold keys. Prefer simulate before write.
 
 import type { Address } from "viem";
-import { AAVE_V4_COINBASE_STOCKS_SPOKE, USDC_BASE } from "./constants";
+import { AAVE_V4_COINBASE_STOCKS_SPOKE, AAVE_V4_COINBASE_STOCKS_HUB, USDC_BASE } from "./constants";
 
 export const AAVE_SPOKE = AAVE_V4_COINBASE_STOCKS_SPOKE as Address;
+export const AAVE_HUB = AAVE_V4_COINBASE_STOCKS_HUB as Address;
 export const USDC = USDC_BASE as Address;
 
 // Minimal ABI fragments verified against common Aave V4 Spoke patterns.
@@ -69,6 +70,26 @@ export const aaveSpokeAbi = [
       { name: "healthFactor", type: "uint256" },
     ],
   },
+  {
+    name: "getReserveId",
+    type: "function",
+    stateMutability: "view",
+    inputs: [
+      { name: "hub", type: "address" },
+      { name: "assetId", type: "uint256" },
+    ],
+    outputs: [{ type: "uint256" }],
+  },
+] as const;
+
+export const aaveHubAbi = [
+  {
+    name: "getAssetId",
+    type: "function",
+    stateMutability: "view",
+    inputs: [{ name: "asset", type: "address" }],
+    outputs: [{ type: "uint256" }],
+  },
 ] as const;
 
 export const erc20Abi = [
@@ -108,8 +129,6 @@ export const erc20Abi = [
   },
 ] as const;
 
-// Reserve IDs must be queried live from the spoke; these are placeholders.
-// UI should disable actions until reserveId is confirmed on-chain.
 export function prepareSupply(reserveId: bigint, amount: bigint, user: Address) {
   return {
     address: AAVE_SPOKE,
