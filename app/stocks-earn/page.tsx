@@ -3,14 +3,11 @@
 
 import { useEffect, useState } from "react";
 import { useAccount, useChainId, useWriteContract } from "wagmi";
-import { Coins, Wallet, Layers, Building2, Package, Percent, ArrowDownToLine, Banknote, Shield } from "lucide-react";
+import { Coins, Wallet, Layers, Percent, ArrowDownToLine, Banknote, Shield } from "lucide-react";
 import { GlassCard } from "@/components/ui/GlassCard";
-import { StatCard } from "@/components/ui/StatCard";
-import { Skeleton } from "@/components/ui/Skeleton";
 import { EmptyState } from "@/components/ui/EmptyState";
 import { StocksEarnMarkets } from "@/components/features/stocks-earn/StocksEarnMarkets";
 import type { DividendEvent } from "@/lib/stocks-earn/types";
-import { isAaveCollateralCandidate } from "@/lib/stocks-earn/asset-compatibility";
 import { AAVE_SPOKE, USDC, prepareApprove } from "@/lib/stocks-earn/aave-adapter";
 import { base } from "wagmi/chains";
 
@@ -66,12 +63,11 @@ export default function StocksEarnPage() {
     }
   }
 
-  const collateralCount = catalog.filter((a) => isAaveCollateralCandidate(a.symbol)).length;
   const onBase = chainId === base.id;
 
   async function handleApproveUsdc() {
     if (!address || !onBase) return;
-    setTxStatus("Approving USDC…");
+    setTxStatus("Approving USDC\u2026");
     try {
       await writeContractAsync(
         prepareApprove(USDC, AAVE_SPOKE, 2n ** 256n - 1n)
@@ -130,17 +126,7 @@ export default function StocksEarnPage() {
         <GlassCard className="mb-4 p-3 text-sm text-primary">{txStatus}</GlassCard>
       )}
 
-      {tab === "overview" && (
-        <>
-          <div className="mb-8 grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-            <StatCard icon={Coins} label="Eligible collateral (Aave)" value={loading ? "—" : String(collateralCount)} loading={loading} />
-            <StatCard icon={Layers} label="Catalog size" value={loading ? "—" : String(catalog.length)} loading={loading} />
-            <StatCard icon={Wallet} label="Wallet" value={isConnected ? "Connected" : "Not connected"} />
-            <StatCard icon={Building2} label="Protocol" value="Aave V4 + Morpho" />
-          </div>
-          <StocksEarnMarkets />
-        </>
-      )}
+      {tab === "overview" && <StocksEarnMarkets />}
 
       {tab === "earn" && (
         <GlassCard className="p-6">
@@ -159,7 +145,7 @@ export default function StocksEarnPage() {
                 disabled={isPending}
                 className="btn-primary px-4 py-2 text-sm"
               >
-                {isPending ? "Signing…" : "Approve USDC (for repay later)"}
+                {isPending ? "Signing\u2026" : "Approve USDC (for repay later)"}
               </button>
               <p className="text-xs text-muted">Full supply flow requires live reserveId from the spoke. Actions stay disabled until confirmed on-chain.</p>
             </div>
@@ -184,7 +170,7 @@ export default function StocksEarnPage() {
       {tab === "dividends" && (
         <GlassCard className="p-6">
           <h2 className="mb-4 text-lg font-medium text-white">
-            Dividend history {selectedSymbol ? `— ${selectedSymbol}` : ""}
+            Dividend history {selectedSymbol ? `\u2014 ${selectedSymbol}` : ""}
           </h2>
           <p className="mb-4 text-sm text-muted">
             Dividends are automatically reinvested by the issuer via the B20 multiplier. No separate cash claim.
@@ -200,9 +186,9 @@ export default function StocksEarnPage() {
                   <div className="font-medium text-white">{d.type}</div>
                   <div className="text-muted">
                     Status: {d.status}
-                    {d.ratePerShare ? ` · Rate: $${d.ratePerShare}` : ""}
+                    {d.ratePerShare ? ` \u00b7 Rate: $${d.ratePerShare}` : ""}
                     {d.multiplierAfter && d.multiplierBefore
-                      ? ` · Multiplier ${d.multiplierBefore} → ${d.multiplierAfter}`
+                      ? ` \u00b7 Multiplier ${d.multiplierBefore} \u2192 ${d.multiplierAfter}`
                       : ""}
                   </div>
                 </li>
@@ -226,7 +212,7 @@ export default function StocksEarnPage() {
       )}
 
       <p className="mt-8 text-xs text-muted">
-        Wallet: {address ?? "—"}. Always confirm live Aave reserve status before supplying. This app never holds your keys.
+        Wallet: {address ?? "\u2014"}. Always confirm live Aave reserve status before supplying. This app never holds your keys.
       </p>
     </div>
   );
