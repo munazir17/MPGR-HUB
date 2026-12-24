@@ -64,7 +64,8 @@ export const maxDuration = 60;
 const CACHE_KEY = "mpgr:agent:stats:v2";
 const NEGATIVE_KEY = "mpgr:agent:stats:unavailable:v1";
 const LOCK_KEY = "mpgr:agent:stats:lock:v1";
-const HUB_CURSOR_KEY = "mpgr:hub:volume:v2";\n
+const HUB_CURSOR_KEY = "mpgr:hub:volume:v2";
+
 const LENDING_VOLUME_KEY = "mpgr:hub:lending-volume:usd";
 const LENDING_COUNT_KEY = "mpgr:hub:lending-volume:count";
 
