@@ -235,20 +235,19 @@ export default function StocksEarnPage() {
     address: AAVE_SPOKE, abi: aaveSpokeAbi, functionName: "ORACLE",
     query: { enabled: onBase },
   });
+  const { data: oracleDecimals } = useReadContract({
+    address: oracleAddress as Address | undefined, abi: aaveOracleAbi, functionName: "decimals",
+    query: { enabled: onBase && !!oracleAddress },
+  });
   const { data: usdcPrice } = useReadContract({
     address: oracleAddress as Address | undefined, abi: aaveOracleAbi, functionName: "getReservePrice",
     args: usdcReserveId !== undefined ? [usdcReserveId] : undefined,
     query: { enabled: onBase && !!oracleAddress && usdcReserveId !== undefined },
   });
-  const { data: reserveLiquidity } = useReadContract({
-    address: AAVE_SPOKE, abi: aaveSpokeAbi, functionName: "getReserveSuppliedAssets",
-    args: usdcReserveId !== undefined ? [usdcReserveId] : undefined,
-    query: { enabled: onBase && usdcReserveId !== undefined },
-  });
-  const { data: reserveDebt } = useReadContract({
-    address: AAVE_SPOKE, abi: aaveSpokeAbi, functionName: "getReserveTotalDebt",
-    args: usdcReserveId !== undefined ? [usdcReserveId] : undefined,
-    query: { enabled: onBase && usdcReserveId !== undefined },
+  const { data: hubUsdcLiquidity } = useReadContract({
+    address: AAVE_HUB, abi: aaveHubAbi, functionName: "getAssetLiquidity",
+    args: usdcAssetId !== undefined ? [usdcAssetId as bigint] : undefined,
+    query: { enabled: onBase && usdcAssetId !== undefined },
   });
 
   const usdcReserveDecimals = Number((usdcReserve as readonly unknown[] | undefined)?.[3] ?? 6);
@@ -256,9 +255,11 @@ export default function StocksEarnPage() {
   const borrowReserveReady = reserveConfigValues?.[1] === false &&
     reserveConfigValues?.[2] === false && reserveConfigValues?.[3] === true;
   const maxBorrowRaw = useMemo(() => {
-    if (!accountValues || !usdcPrice || !reserveLiquidity || !reserveDebt ||
+    if (!accountValues || !usdcPrice || !hubUsdcLiquidity || oracleDecimals === undefined ||
         !borrowReserveReady || !Number.isInteger(usdcReserveDecimals) ||
-        usdcReserveDecimals < 0 || usdcReserveDecimals > 18) return 0n;
+        usdcReserveDecimals < 0 || usdcReserveDecimals > 18 ||
+        !Number.isInteger(Number(oracleDecimals)) || Number(oracleDecimals) < 0 ||
+        Number(oracleDecimals) > 36) return 0n;
     const collateralValue = accountValues[3] ?? 0n;
     const averageCollateralFactor = accountValues[1] ?? 0n;
     const debtValueRay = accountValues[4] ?? 0n;
@@ -266,15 +267,16 @@ export default function StocksEarnPage() {
     const debtValue = debtValueRay / 10n ** 27n;
     if (weightedCollateral <= debtValue) return 0n;
     const availableCollateralValue = weightedCollateral - debtValue;
-    const priceScale = (usdcPrice as bigint) * 10n ** BigInt(18 - usdcReserveDecimals);
-    if (priceScale <= 0n) return 0n;
-    const collateralLimit = availableCollateralValue / priceScale;
-    const liquidity = (reserveLiquidity as bigint) > (reserveDebt as bigint)
-      ? (reserveLiquidity as bigint) - (reserveDebt as bigint) : 0n;
+    const price = usdcPrice as bigint;
+    if (price <= 0n) return 0n;
+    // Account collateral/debt values and reserve prices share the oracle's Value
+    // precision. Convert available Value into USDC base units using token decimals.
+    const collateralLimit = availableCollateralValue * 10n ** BigInt(usdcReserveDecimals) / price;
+    const liquidity = hubUsdcLiquidity as bigint;
     const raw = collateralLimit < liquidity ? collateralLimit : liquidity;
     // Leave a small buffer for oracle/interest movement between read and confirmation.
     return raw * 995n / 1000n;
-  }, [accountValues, usdcPrice, reserveLiquidity, reserveDebt, borrowReserveReady, usdcReserveDecimals]);
+  }, [accountValues, usdcPrice, hubUsdcLiquidity, oracleDecimals, borrowReserveReady, usdcReserveDecimals]);
   const maxBorrowAmount = maxBorrowRaw > 0n ? formatUnits(maxBorrowRaw, usdcReserveDecimals) : "0";
 
   async function handleSupply() {
