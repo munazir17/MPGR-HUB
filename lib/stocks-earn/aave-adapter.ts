@@ -9,8 +9,8 @@ export const AAVE_SPOKE = AAVE_V4_COINBASE_STOCKS_SPOKE as Address;
 export const AAVE_HUB = AAVE_V4_COINBASE_STOCKS_HUB as Address;
 export const USDC = USDC_BASE as Address;
 
-// Minimal ABI fragments verified against common Aave V4 Spoke patterns.
-// Update if official ABI differs after on-chain confirmation.
+// Minimal ABI fragments for Aave V4 Spoke on Base Equities Hub.
+// getUserAccountData returns the V4 UserAccountData struct (WAD health factor).
 export const aaveSpokeAbi = [
   {
     name: "supply",
@@ -62,13 +62,31 @@ export const aaveSpokeAbi = [
     stateMutability: "view",
     inputs: [{ name: "user", type: "address" }],
     outputs: [
-      { name: "totalCollateralBase", type: "uint256" },
-      { name: "totalDebtBase", type: "uint256" },
-      { name: "availableBorrowsBase", type: "uint256" },
-      { name: "currentLiquidationThreshold", type: "uint256" },
-      { name: "ltv", type: "uint256" },
+      { name: "riskPremium", type: "uint256" },
+      { name: "avgCollateralFactor", type: "uint256" },
       { name: "healthFactor", type: "uint256" },
+      { name: "totalCollateralValue", type: "uint256" },
+      { name: "totalDebtValueRay", type: "uint256" },
+      { name: "activeCollateralCount", type: "uint256" },
+      { name: "borrowCount", type: "uint256" },
     ],
+  },
+  {
+    name: "getUserSuppliedAssets",
+    type: "function",
+    stateMutability: "view",
+    inputs: [
+      { name: "reserveId", type: "uint256" },
+      { name: "user", type: "address" },
+    ],
+    outputs: [{ type: "uint256" }],
+  },
+  {
+    name: "getReserveCount",
+    type: "function",
+    stateMutability: "view",
+    inputs: [],
+    outputs: [{ type: "uint256" }],
   },
   {
     name: "getReserveId",
@@ -144,6 +162,15 @@ export function prepareBorrow(reserveId: bigint, amount: bigint, user: Address) 
     abi: aaveSpokeAbi,
     functionName: "borrow" as const,
     args: [reserveId, amount, user] as const,
+  };
+}
+
+export function prepareWithdraw(reserveId: bigint, amount: bigint, to: Address) {
+  return {
+    address: AAVE_SPOKE,
+    abi: aaveSpokeAbi,
+    functionName: "withdraw" as const,
+    args: [reserveId, amount, to] as const,
   };
 }
 

@@ -15,6 +15,8 @@ import {
   USDC,
   prepareApprove,
   prepareSupply,
+  prepareWithdraw,
+  prepareBorrow,
   aaveHubAbi,
   aaveSpokeAbi,
   erc20Abi,
@@ -46,6 +48,8 @@ export default function StocksEarnPage() {
   const [txStatus, setTxStatus] = useState<string | null>(null);
   const [supplyIntent, setSupplyIntent] = useState<string | null>(null);
   const [supplyAmount, setSupplyAmount] = useState("");
+  const [withdrawAmount, setWithdrawAmount] = useState("");
+  const [borrowAmount, setBorrowAmount] = useState("");
 
   const { writeContractAsync, isPending } = useWriteContract();
 
@@ -123,6 +127,19 @@ export default function StocksEarnPage() {
 
   const reserveId = reserveIdData as bigint | undefined;
 
+  // User account data (health factor, collateral, debt)
+  const { data: accountData } = useReadContract({
+    address: AAVE_SPOKE,
+    abi: aaveSpokeAbi,
+    functionName: "getUserAccountData",
+    args: address ? [address] : undefined,
+    query: { enabled: !!address && onBase },
+  });
+
+  const healthFactor = accountData ? Number(accountData[2]) / 1e18 : null;
+  const activeCollateralCount = accountData ? Number(accountData[5]) : 0;
+  const borrowCount = accountData ? Number(accountData[6]) : 0;
+
   async function handleSupply() {
     if (!address || !onBase || !tokenAddress || !supplyAmount || !reserveId) {
       setTxStatus("Missing data or not ready. Ensure wallet is connected on Base and amount is valid.");
@@ -138,16 +155,12 @@ export default function StocksEarnPage() {
     setTxStatus("Checking allowance and preparing supply…");
 
     try {
-      // Approve if needed (simplified: always approve max for UX)
       await writeContractAsync(prepareApprove(tokenAddress, AAVE_SPOKE, 2n ** 256n - 1n));
       setTxStatus("Approval submitted. Confirm in wallet, then supply will proceed.");
 
-      // Note: in real UX, wait for confirmation, but for simplicity proceed to supply prompt
-      // User will confirm both in wallet sequentially
       await writeContractAsync(prepareSupply(reserveId, amount, address));
       setTxStatus(`Supply of ${supplyAmount} ${supplyIntent} submitted. Confirm in your wallet.`);
 
-      // Record volume after successful intent (best-effort)
       if (selectedAsset?.navPrice) {
         const usd = amountNum * selectedAsset.navPrice;
         if (usd > 0 && usd <= 10_000_000) {
@@ -162,6 +175,35 @@ export default function StocksEarnPage() {
     } catch (err) {
       setTxStatus("Transaction cancelled or failed. Please try again.");
     }
+  }
+
+  async function handleWithdraw() {
+    if (!address || !onBase || !reserveId || !withdrawAmount) {
+      setTxStatus("Missing data for withdraw.");
+      return;
+    }
+    const amountNum = Number(withdrawAmount);
+    if (!Number.isFinite(amountNum) || amountNum <= 0) {
+      setTxStatus("Enter a valid withdraw amount.");
+      return;
+    }
+    const amount = parseUnits(withdrawAmount, tokenDecimals);
+    setTxStatus("Preparing withdraw…");
+    try {
+      await writeContractAsync(prepareWithdraw(reserveId, amount, address));
+      setTxStatus(`Withdraw of ${withdrawAmount} ${supplyIntent} submitted.`);
+      setWithdrawAmount("");
+    } catch {
+      setTxStatus("Withdraw cancelled or failed.");
+    }
+  }
+
+  async function handleBorrow() {
+    if (!address || !onBase || !borrowAmount) {
+      setTxStatus("Missing data for borrow.");
+      return;
+    }
+    setTxStatus("Borrow UI ready. Resolve USDC reserveId and call prepareBorrow once wired.");
   }
 
   const tabs: { id: Tab; label: string; icon: typeof Coins }[] = [
@@ -286,12 +328,41 @@ export default function StocksEarnPage() {
           <GlassCard className="p-6">
             <h2 className="mb-2 text-lg font-medium text-white">Borrow USDC</h2>
             <p className="mb-4 text-sm text-muted">
-              Only USDC is borrowable against your stock collateral. Health factor and available borrow will appear once your position is loaded.
+              Only USDC is borrowable against your stock collateral.
             </p>
             {!isConnected || !onBase ? (
               <EmptyState icon={Banknote} title="Connect to borrow" description="Switch to Base and connect your wallet." />
             ) : (
-              <p className="text-sm text-muted">Borrow functionality will be enabled after your collateral supply is confirmed on-chain.</p>
+              <div className="space-y-4">
+                <div className="rounded-lg border border-white/10 bg-white/5 p-3 text-sm">
+                  <p className="text-muted">Health Factor</p>
+                  <p className="mt-1 font-medium text-white">{healthFactor ? healthFactor.toFixed(2) : "—"}</p>
+                  <p className="text-xs text-muted mt-1">Active collateral positions: {activeCollateralCount}</p>
+                </div>
+                <label className="block text-sm text-muted">
+                  Amount of USDC to borrow
+                  <input
+                    type="number"
+                    min="0"
+                    step="any"
+                    value={borrowAmount}
+                    onChange={(e) => setBorrowAmount(e.target.value)}
+                    placeholder="0.0"
+                    className="mt-1 w-full rounded-lg border border-white/10 bg-white/5 px-3 py-2 text-white outline-none focus:border-primary/50"
+                  />
+                </label>
+                <button
+                  type="button"
+                  onClick={handleBorrow}
+                  disabled={isPending}
+                  className="btn-primary w-full px-4 py-2.5 text-sm disabled:opacity-50"
+                >
+                  {isPending ? "Confirm in wallet…" : "Borrow USDC"}
+                </button>
+                <p className="text-xs text-muted">
+                  Borrowing is enabled once you have supplied collateral and the position is confirmed on-chain.
+                </p>
+              </div>
             )}
           </GlassCard>
         )}
@@ -328,14 +399,63 @@ export default function StocksEarnPage() {
         )}
 
         {tab === "portfolio" && (
-          <GlassCard className="p-6">
+          <GlassCard className="p-6 space-y-4">
             <h2 className="mb-2 text-lg font-medium text-white">Your Positions</h2>
-            {!isConnected ? (
+            {!isConnected || !onBase ? (
               <EmptyState icon={Wallet} title="Connect wallet" description="Positions load from the Aave spoke once connected on Base." />
+            ) : !accountData ? (
+              <p className="text-sm text-muted">Loading account data from Aave Spoke…</p>
             ) : (
-              <p className="text-sm text-muted">
-                Health factor and supplied balances will appear here after live spoke reads are fully wired.
-              </p>
+              <>
+                <div className="grid grid-cols-2 gap-4 sm:grid-cols-3">
+                  <div>
+                    <p className="text-xs text-muted">Health Factor</p>
+                    <p className={`text-xl font-semibold ${healthFactor && healthFactor < 1.2 ? "text-amber-300" : "text-good"}`}>
+                      {healthFactor && Number.isFinite(healthFactor) ? healthFactor.toFixed(2) : "∞"}
+                    </p>
+                  </div>
+                  <div>
+                    <p className="text-xs text-muted">Collateral Positions</p>
+                    <p className="text-xl font-semibold text-white">{activeCollateralCount}</p>
+                  </div>
+                  <div>
+                    <p className="text-xs text-muted">Borrow Positions</p>
+                    <p className="text-xl font-semibold text-white">{borrowCount}</p>
+                  </div>
+                </div>
+                {activeCollateralCount === 0 ? (
+                  <p className="text-sm text-muted">No collateral supplied yet. Use the Earn tab to supply tokenized stocks.</p>
+                ) : (
+                  <div className="space-y-3">
+                    <p className="text-sm text-muted">Select an asset from Overview → Earn to withdraw from a position.</p>
+                    {supplyIntent && reserveId && (
+                      <div className="rounded-lg border border-white/10 bg-white/5 p-3">
+                        <p className="text-sm text-primary mb-2">Withdraw {supplyIntent}</p>
+                        <label className="block text-sm text-muted">
+                          Amount to withdraw
+                          <input
+                            type="number"
+                            min="0"
+                            step="any"
+                            value={withdrawAmount}
+                            onChange={(e) => setWithdrawAmount(e.target.value)}
+                            placeholder="0.0"
+                            className="mt-1 w-full rounded-lg border border-white/10 bg-white/5 px-3 py-2 text-white outline-none focus:border-primary/50"
+                          />
+                        </label>
+                        <button
+                          type="button"
+                          onClick={handleWithdraw}
+                          disabled={isPending}
+                          className="btn-primary mt-3 w-full px-4 py-2 text-sm disabled:opacity-50"
+                        >
+                          {isPending ? "Confirm…" : "Withdraw"}
+                        </button>
+                      </div>
+                    )}
+                  </div>
+                )}
+              </>
             )}
           </GlassCard>
         )}

@@ -210,7 +210,8 @@ describe("mpgr_prepare_trade", () => {
     state.paused = true;
     expect(errCode(await prepareTrade(deps, { quoteId: q }))).toBe("EXECUTOR_PAUSED");
     state.paused = false;
-    expect(errCode(await prepareTrade(deps, { quoteId: q.slice(0, -2) + "AA" }))).toBe("QUOTE_ID_INVALID");
+    const tamperedQuoteId = q.slice(0, -1) + (q.endsWith("0") ? "1" : "0");
+    expect(errCode(await prepareTrade(deps, { quoteId: tamperedQuoteId }))).toBe("QUOTE_ID_INVALID");
     expect(errCode(await prepareTrade(deps, { quoteId: q, authorization: "YOLO" }))).toBe("INVALID_AUTHORIZATION");
     deps.clock.now += 121;
     expect(errCode(await prepareTrade(deps, { quoteId: q }))).toBe("QUOTE_EXPIRED");
