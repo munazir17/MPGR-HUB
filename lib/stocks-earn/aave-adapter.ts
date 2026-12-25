@@ -21,7 +21,7 @@ export const aaveSpokeAbi = [
       { name: "amount", type: "uint256" },
       { name: "onBehalfOf", type: "address" },
     ],
-    outputs: [],
+    outputs: [{ type: "uint256" }, { type: "uint256" }],
   },
   {
     name: "withdraw",
@@ -32,7 +32,7 @@ export const aaveSpokeAbi = [
       { name: "amount", type: "uint256" },
       { name: "to", type: "address" },
     ],
-    outputs: [{ type: "uint256" }],
+    outputs: [{ type: "uint256" }, { type: "uint256" }],
   },
   {
     name: "borrow",
@@ -43,7 +43,7 @@ export const aaveSpokeAbi = [
       { name: "amount", type: "uint256" },
       { name: "onBehalfOf", type: "address" },
     ],
-    outputs: [],
+    outputs: [{ type: "uint256" }, { type: "uint256" }],
   },
   {
     name: "repay",
