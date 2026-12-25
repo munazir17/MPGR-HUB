@@ -17,12 +17,27 @@ function formatApy(n: number | null): string {
   return `${n.toFixed(2)}%`;
 }
 
+interface PersonalPosition {
+  symbol: string;
+  amount: string;
+  valueUsd: number | null;
+}
+
 interface StocksEarnMarketsProps {
   /** When provided (on /stocks-earn), Supply switches to Earn tab with the symbol. */
   onSupply?: (symbol: string) => void;
+  personalPositions?: PersonalPosition[];
+  positionsLoading?: boolean;
+  isConnected?: boolean;
 }
 
-export function StocksEarnMarkets({ onSupply }: StocksEarnMarketsProps) {
+export function StocksEarnMarkets({
+  onSupply,
+  personalPositions = [],
+  positionsLoading = false,
+  isConnected = false,
+}: StocksEarnMarketsProps) {
+  const personalBySymbol = new Map(personalPositions.map((position) => [position.symbol, position]));
   const stocks = AAVE_MARKETS_SNAPSHOT.filter((a) => a.isCollateral);
   const usdc = AAVE_MARKETS_SNAPSHOT.find((a) => a.symbol === "USDC");
 
@@ -48,14 +63,42 @@ export function StocksEarnMarkets({ onSupply }: StocksEarnMarketsProps) {
         )}
       </div>
 
-      {/* Market overview stats */}
+      {isConnected && (
+        <GlassCard className="mb-6 p-5">
+          <div className="mb-3 flex items-center justify-between gap-2">
+            <h3 className="font-semibold text-white">Your supplied stocks</h3>
+            <span className="text-xs text-muted">Personal on-chain positions</span>
+          </div>
+          {positionsLoading ? (
+            <p className="text-sm text-muted">Loading your Aave positions…</p>
+          ) : personalPositions.length === 0 ? (
+            <p className="text-sm text-muted">No supplied stock positions found for this wallet yet.</p>
+          ) : (
+            <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+              {personalPositions.map((position) => (
+                <div key={position.symbol} className="rounded-lg border border-white/10 bg-white/5 p-3">
+                  <p className="text-sm font-semibold text-white">{position.symbol}</p>
+                  <p className="mt-1 text-lg font-semibold tabular-nums text-white">
+                    {Number(position.amount).toLocaleString(undefined, { maximumFractionDigits: 6 })} {position.symbol}
+                  </p>
+                  <p className="text-xs text-muted">
+                    {position.valueUsd === null ? "USD value unavailable" : `≈ ${position.valueUsd.toLocaleString(undefined, { maximumFractionDigits: 2 })}`}
+                  </p>
+                </div>
+              ))}
+            </div>
+          )}
+        </GlassCard>
+      )}
+
+      {/* Market overview stats — market snapshot, not this wallet's position */}
       <div className="mb-8 grid gap-3 sm:grid-cols-3">
         <GlassCard className="p-4">
-          <p className="text-xs uppercase tracking-wide text-muted">Total Supplied</p>
+          <p className="text-xs uppercase tracking-wide text-muted">Market Total Supplied</p>
           <p className="mt-1 text-2xl font-semibold tabular-nums text-white">{formatUsd(AAVE_TOTAL_SUPPLIED)}</p>
         </GlassCard>
         <GlassCard className="p-4">
-          <p className="text-xs uppercase tracking-wide text-muted">Total Borrowed</p>
+          <p className="text-xs uppercase tracking-wide text-muted">Market Total Borrowed</p>
           <p className="mt-1 text-2xl font-semibold tabular-nums text-white">{formatUsd(AAVE_TOTAL_BORROWED)}</p>
         </GlassCard>
         <GlassCard className="p-4">
@@ -116,6 +159,14 @@ export function StocksEarnMarkets({ onSupply }: StocksEarnMarketsProps) {
                 <span className="text-muted">Supplied</span>
                 <span className="font-medium tabular-nums text-white">{formatUsd(asset.totalSuppliedUsd)}</span>
               </div>
+              {personalBySymbol.has(asset.symbol) && (
+                <div className="flex justify-between">
+                  <span className="text-muted">You supplied</span>
+                  <span className="font-medium tabular-nums text-primary">
+                    {Number(personalBySymbol.get(asset.symbol)?.amount ?? 0).toLocaleString(undefined, { maximumFractionDigits: 6 })} {asset.symbol}
+                  </span>
+                </div>
+              )}
               <div className="flex justify-between">
                 <span className="text-muted">Supply APY</span>
                 <span className="tabular-nums text-white">0.00%</span>
