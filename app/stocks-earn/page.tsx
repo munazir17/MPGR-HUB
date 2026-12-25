@@ -1,8 +1,8 @@
 // app/stocks-earn/page.tsx
 "use client";
 
-import { useEffect, useState } from "react";
-import { useAccount, useChainId, useWriteContract, useReadContract } from "wagmi";
+import { useEffect, useMemo, useState } from "react";
+import { useAccount, useChainId, useWriteContract, useReadContract, useReadContracts, usePublicClient } from "wagmi";
 import { Coins, Wallet, Layers, Percent, ArrowDownToLine, Banknote, Shield, ArrowLeft } from "lucide-react";
 import { Navbar } from "@/components/Navbar";
 import { GlassCard } from "@/components/ui/GlassCard";
@@ -19,6 +19,7 @@ import {
   prepareBorrow,
   aaveHubAbi,
   aaveSpokeAbi,
+  aaveOracleAbi,
   erc20Abi,
 } from "@/lib/stocks-earn/aave-adapter";
 import { base } from "wagmi/chains";
@@ -49,9 +50,12 @@ export default function StocksEarnPage() {
   const [supplyIntent, setSupplyIntent] = useState<string | null>(null);
   const [supplyAmount, setSupplyAmount] = useState("");
   const [withdrawAmount, setWithdrawAmount] = useState("");
+  const [withdrawSymbol, setWithdrawSymbol] = useState<string | null>(null);
+  const [withdrawAll, setWithdrawAll] = useState(false);
   const [borrowAmount, setBorrowAmount] = useState("");
 
   const { writeContractAsync, isPending } = useWriteContract();
+  const publicClient = usePublicClient({ chainId: base.id });
 
   useEffect(() => {
     let alive = true;
@@ -128,17 +132,150 @@ export default function StocksEarnPage() {
   const reserveId = reserveIdData as bigint | undefined;
 
   // User account data (health factor, collateral, debt)
-  const { data: accountData } = useReadContract({
+  const { data: accountData, refetch: refetchAccountData } = useReadContract({
     address: AAVE_SPOKE,
     abi: aaveSpokeAbi,
     functionName: "getUserAccountData",
     args: address ? [address] : undefined,
-    query: { enabled: !!address && onBase },
+    query: { enabled: !!address && onBase, refetchInterval: 15_000 },
   });
 
-  const healthFactor = accountData ? Number(accountData[2]) / 1e18 : null;
-  const activeCollateralCount = accountData ? Number(accountData[5]) : 0;
-  const borrowCount = accountData ? Number(accountData[6]) : 0;
+  // Resolve every catalog asset to its live Aave reserve, then read this wallet's
+  // supplied underlying amount. This is deliberately independent of the selected tab.
+  const assetIdReads = useReadContracts({
+    contracts: catalog.map((asset) => ({
+      address: AAVE_HUB,
+      abi: aaveHubAbi,
+      functionName: "getAssetId",
+      args: [asset.address as Address],
+    } as const)),
+    query: { enabled: !!address && onBase && catalog.length > 0, refetchInterval: 15_000 },
+  });
+
+  const reserveCandidates = catalog.flatMap((asset, index) => {
+    const result = assetIdReads.data?.[index];
+    return result?.status === "success" && typeof result.result === "bigint"
+      ? [{ asset, index, assetId: result.result }]
+      : [];
+  });
+
+  const reserveIdReads = useReadContracts({
+    contracts: reserveCandidates.map(({ assetId }) => ({
+      address: AAVE_SPOKE,
+      abi: aaveSpokeAbi,
+      functionName: "getReserveId",
+      args: [AAVE_HUB, assetId],
+    } as const)),
+    query: { enabled: !!address && onBase && reserveCandidates.length > 0, refetchInterval: 15_000 },
+  });
+
+  const positionCandidates = reserveCandidates.flatMap((candidate, index) => {
+    const result = reserveIdReads.data?.[index];
+    return result?.status === "success" && typeof result.result === "bigint"
+      ? [{ ...candidate, reserveId: result.result }]
+      : [];
+  });
+
+  const suppliedReads = useReadContracts({
+    contracts: positionCandidates.map(({ reserveId }) => ({
+      address: AAVE_SPOKE,
+      abi: aaveSpokeAbi,
+      functionName: "getUserSuppliedAssets",
+      args: [reserveId, address!],
+    } as const)),
+    query: { enabled: !!address && onBase && positionCandidates.length > 0, refetchInterval: 15_000 },
+  });
+
+  const positions = positionCandidates.flatMap((candidate, index) => {
+    const result = suppliedReads.data?.[index];
+    if (result?.status !== "success" || typeof result.result !== "bigint" || result.result === 0n) return [];
+    const decimals = candidate.asset.decimals ?? 18;
+    const amount = formatUnits(result.result, decimals);
+    const navPrice = candidate.asset.navPrice;
+    const valueUsd = typeof navPrice === "number" && Number.isFinite(navPrice) && navPrice > 0
+      ? Number(amount) * navPrice
+      : null;
+    return [{ ...candidate, rawAmount: result.result, amount, valueUsd, decimals }];
+  });
+
+  const selectedWithdrawPosition = positions.find((position) => position.asset.symbol === withdrawSymbol);
+  const accountValues = accountData as readonly bigint[] | undefined;
+  const healthFactorRaw = accountValues?.[2];
+  const hasDebt = (accountValues?.[4] ?? 0n) > 0n;
+  const healthFactor = hasDebt && healthFactorRaw !== undefined
+    ? Number(healthFactorRaw) / 1e18
+    : null;
+  const healthFactorLabel = !hasDebt ? "∞ (no debt)" :
+    healthFactor !== null && Number.isFinite(healthFactor) ? healthFactor.toFixed(2) : "—";
+  const activeCollateralCount = accountValues ? Number(accountValues[5]) : 0;
+  const borrowCount = accountValues ? Number(accountValues[6]) : 0;
+
+  // Resolve the USDC reserve and live liquidity/risk flags for a defensible MAX.
+  const { data: usdcAssetId } = useReadContract({
+    address: AAVE_HUB, abi: aaveHubAbi, functionName: "getAssetId", args: [USDC],
+    query: { enabled: onBase },
+  });
+  const { data: usdcReserveIdData } = useReadContract({
+    address: AAVE_SPOKE, abi: aaveSpokeAbi, functionName: "getReserveId",
+    args: usdcAssetId !== undefined ? [AAVE_HUB, usdcAssetId as bigint] : undefined,
+    query: { enabled: onBase && usdcAssetId !== undefined },
+  });
+  const usdcReserveId = usdcReserveIdData as bigint | undefined;
+  const { data: usdcReserve } = useReadContract({
+    address: AAVE_SPOKE, abi: aaveSpokeAbi, functionName: "getReserve",
+    args: usdcReserveId !== undefined ? [usdcReserveId] : undefined,
+    query: { enabled: onBase && usdcReserveId !== undefined },
+  });
+  const { data: usdcReserveConfig } = useReadContract({
+    address: AAVE_SPOKE, abi: aaveSpokeAbi, functionName: "getReserveConfig",
+    args: usdcReserveId !== undefined ? [usdcReserveId] : undefined,
+    query: { enabled: onBase && usdcReserveId !== undefined },
+  });
+  const { data: oracleAddress } = useReadContract({
+    address: AAVE_SPOKE, abi: aaveSpokeAbi, functionName: "ORACLE",
+    query: { enabled: onBase },
+  });
+  const { data: usdcPrice } = useReadContract({
+    address: oracleAddress as Address | undefined, abi: aaveOracleAbi, functionName: "getReservePrice",
+    args: usdcReserveId !== undefined ? [usdcReserveId] : undefined,
+    query: { enabled: onBase && !!oracleAddress && usdcReserveId !== undefined },
+  });
+  const { data: reserveLiquidity } = useReadContract({
+    address: AAVE_SPOKE, abi: aaveSpokeAbi, functionName: "getReserveSuppliedAssets",
+    args: usdcReserveId !== undefined ? [usdcReserveId] : undefined,
+    query: { enabled: onBase && usdcReserveId !== undefined },
+  });
+  const { data: reserveDebt } = useReadContract({
+    address: AAVE_SPOKE, abi: aaveSpokeAbi, functionName: "getReserveTotalDebt",
+    args: usdcReserveId !== undefined ? [usdcReserveId] : undefined,
+    query: { enabled: onBase && usdcReserveId !== undefined },
+  });
+
+  const usdcReserveDecimals = Number((usdcReserve as readonly unknown[] | undefined)?.[3] ?? 6);
+  const reserveConfigValues = usdcReserveConfig as readonly unknown[] | undefined;
+  const borrowReserveReady = reserveConfigValues?.[1] === false &&
+    reserveConfigValues?.[2] === false && reserveConfigValues?.[3] === true;
+  const maxBorrowRaw = useMemo(() => {
+    if (!accountValues || !usdcPrice || !reserveLiquidity || !reserveDebt ||
+        !borrowReserveReady || !Number.isInteger(usdcReserveDecimals) ||
+        usdcReserveDecimals < 0 || usdcReserveDecimals > 18) return 0n;
+    const collateralValue = accountValues[3] ?? 0n;
+    const averageCollateralFactor = accountValues[1] ?? 0n;
+    const debtValueRay = accountValues[4] ?? 0n;
+    const weightedCollateral = collateralValue * averageCollateralFactor / 10n ** 18n;
+    const debtValue = debtValueRay / 10n ** 27n;
+    if (weightedCollateral <= debtValue) return 0n;
+    const availableCollateralValue = weightedCollateral - debtValue;
+    const priceScale = (usdcPrice as bigint) * 10n ** BigInt(18 - usdcReserveDecimals);
+    if (priceScale <= 0n) return 0n;
+    const collateralLimit = availableCollateralValue / priceScale;
+    const liquidity = (reserveLiquidity as bigint) > (reserveDebt as bigint)
+      ? (reserveLiquidity as bigint) - (reserveDebt as bigint) : 0n;
+    const raw = collateralLimit < liquidity ? collateralLimit : liquidity;
+    // Leave a small buffer for oracle/interest movement between read and confirmation.
+    return raw * 995n / 1000n;
+  }, [accountValues, usdcPrice, reserveLiquidity, reserveDebt, borrowReserveReady, usdcReserveDecimals]);
+  const maxBorrowAmount = maxBorrowRaw > 0n ? formatUnits(maxBorrowRaw, usdcReserveDecimals) : "0";
 
   async function handleSupply() {
     if (!address || !onBase || !tokenAddress || !supplyAmount || !reserveId) {
@@ -178,32 +315,57 @@ export default function StocksEarnPage() {
   }
 
   async function handleWithdraw() {
-    if (!address || !onBase || !reserveId || !withdrawAmount) {
-      setTxStatus("Missing data for withdraw.");
+    if (!address || !onBase || !selectedWithdrawPosition || !withdrawAmount) {
+      setTxStatus("Select a supplied stock and enter a withdraw amount.");
       return;
     }
     const amountNum = Number(withdrawAmount);
-    if (!Number.isFinite(amountNum) || amountNum <= 0) {
-      setTxStatus("Enter a valid withdraw amount.");
+    if (!withdrawAll && (!Number.isFinite(amountNum) || amountNum <= 0 || amountNum > Number(selectedWithdrawPosition.amount))) {
+      setTxStatus("Enter an amount within your supplied balance.");
       return;
     }
-    const amount = parseUnits(withdrawAmount, tokenDecimals);
-    setTxStatus("Preparing withdraw…");
+    const amount = withdrawAll ? (2n ** 256n - 1n) : parseUnits(withdrawAmount, selectedWithdrawPosition.decimals);
+    setTxStatus("Simulating withdraw…");
     try {
-      await writeContractAsync(prepareWithdraw(reserveId, amount, address));
-      setTxStatus(`Withdraw of ${withdrawAmount} ${supplyIntent} submitted.`);
+      const request = await publicClient!.simulateContract({
+        ...prepareWithdraw(selectedWithdrawPosition.reserveId, amount, address),
+        account: address,
+      });
+      await writeContractAsync(request.request);
+      setTxStatus(`Withdraw of ${withdrawAll ? "all" : withdrawAmount} ${selectedWithdrawPosition.asset.symbol} submitted.`);
       setWithdrawAmount("");
+      setWithdrawAll(false);
+      await Promise.all([suppliedReads.refetch(), refetchAccountData()]);
     } catch {
-      setTxStatus("Withdraw cancelled or failed.");
+      setTxStatus("Withdraw could not be simulated or was cancelled. Your position was not changed.");
     }
   }
 
   async function handleBorrow() {
-    if (!address || !onBase || !borrowAmount) {
-      setTxStatus("Missing data for borrow.");
+    if (!address || !onBase || !usdcReserveId || !borrowAmount || maxBorrowRaw <= 0n) {
+      setTxStatus("USDC borrowing is unavailable until a live borrowable reserve and collateral limit are confirmed.");
       return;
     }
-    setTxStatus("Borrow UI ready. Resolve USDC reserveId and call prepareBorrow once wired.");
+    let amount: bigint;
+    try { amount = parseUnits(borrowAmount, usdcReserveDecimals); }
+    catch { setTxStatus("Enter a valid USDC amount."); return; }
+    if (amount <= 0n || amount > maxBorrowRaw) {
+      setTxStatus(`Enter an amount up to the current estimated MAX of ${maxBorrowAmount} USDC.`);
+      return;
+    }
+    setTxStatus("Simulating USDC borrow…");
+    try {
+      const request = await publicClient!.simulateContract({
+        ...prepareBorrow(usdcReserveId, amount, address),
+        account: address,
+      });
+      await writeContractAsync(request.request);
+      setTxStatus(`Borrow of ${formatUnits(amount, usdcReserveDecimals)} USDC submitted.`);
+      setBorrowAmount("");
+      await refetchAccountData();
+    } catch {
+      setTxStatus("Borrow could not be simulated or was cancelled. Check live reserve liquidity and health factor.");
+    }
   }
 
   const tabs: { id: Tab; label: string; icon: typeof Coins }[] = [
@@ -268,7 +430,18 @@ export default function StocksEarnPage() {
           <GlassCard className="mb-4 p-3 text-sm text-primary">{txStatus}</GlassCard>
         )}
 
-        {tab === "overview" && <StocksEarnMarkets onSupply={handleSupplyClick} />}
+        {tab === "overview" && (
+          <StocksEarnMarkets
+            onSupply={handleSupplyClick}
+            personalPositions={positions.map((position) => ({
+              symbol: position.asset.symbol,
+              amount: position.amount,
+              valueUsd: position.valueUsd,
+            }))}
+            positionsLoading={isConnected && onBase && (assetIdReads.isPending || reserveIdReads.isPending || suppliedReads.isPending)}
+            isConnected={isConnected && onBase}
+          />
+        )}
 
         {tab === "earn" && (
           <GlassCard className="p-6">
@@ -336,20 +509,32 @@ export default function StocksEarnPage() {
               <div className="space-y-4">
                 <div className="rounded-lg border border-white/10 bg-white/5 p-3 text-sm">
                   <p className="text-muted">Health Factor</p>
-                  <p className="mt-1 font-medium text-white">{healthFactor ? healthFactor.toFixed(2) : "—"}</p>
+                  <p className="mt-1 font-medium text-white">{healthFactorLabel}</p>
                   <p className="text-xs text-muted mt-1">Active collateral positions: {activeCollateralCount}</p>
+                  <p className="mt-2 flex items-center justify-between text-xs text-muted">
+                    <span>Estimated available USDC</span>
+                    <span className="font-medium text-white">{Number(maxBorrowAmount).toLocaleString(undefined, { maximumFractionDigits: 2 })} USDC</span>
+                  </p>
                 </div>
                 <label className="block text-sm text-muted">
                   Amount of USDC to borrow
-                  <input
-                    type="number"
-                    min="0"
-                    step="any"
-                    value={borrowAmount}
-                    onChange={(e) => setBorrowAmount(e.target.value)}
-                    placeholder="0.0"
-                    className="mt-1 w-full rounded-lg border border-white/10 bg-white/5 px-3 py-2 text-white outline-none focus:border-primary/50"
-                  />
+                  <div className="mt-1 flex gap-2">
+                    <input
+                      type="number"
+                      min="0"
+                      step="any"
+                      max={maxBorrowAmount}
+                      value={borrowAmount}
+                      onChange={(e) => setBorrowAmount(e.target.value)}
+                      placeholder="0.0"
+                      className="min-w-0 flex-1 rounded-lg border border-white/10 bg-white/5 px-3 py-2 text-white outline-none focus:border-primary/50"
+                    />
+                    <button type="button" onClick={() => setBorrowAmount(maxBorrowAmount)}
+                      disabled={maxBorrowRaw <= 0n || isPending}
+                      className="rounded-lg border border-primary/40 px-4 text-sm font-semibold text-primary disabled:opacity-40">
+                      MAX
+                    </button>
+                  </div>
                 </label>
                 <button
                   type="button"
@@ -423,36 +608,54 @@ export default function StocksEarnPage() {
                     <p className="text-xl font-semibold text-white">{borrowCount}</p>
                   </div>
                 </div>
-                {activeCollateralCount === 0 ? (
-                  <p className="text-sm text-muted">No collateral supplied yet. Use the Earn tab to supply tokenized stocks.</p>
+                {positions.length === 0 ? (
+                  <p className="text-sm text-muted">
+                    {suppliedReads.isPending || assetIdReads.isPending || reserveIdReads.isPending
+                      ? "Loading your supplied stock positions…"
+                      : "No supplied stock positions found for this wallet on the Aave Spoke."}
+                  </p>
                 ) : (
                   <div className="space-y-3">
-                    <p className="text-sm text-muted">Select an asset from Overview → Earn to withdraw from a position.</p>
-                    {supplyIntent && reserveId && (
-                      <div className="rounded-lg border border-white/10 bg-white/5 p-3">
-                        <p className="text-sm text-primary mb-2">Withdraw {supplyIntent}</p>
-                        <label className="block text-sm text-muted">
-                          Amount to withdraw
-                          <input
-                            type="number"
-                            min="0"
-                            step="any"
-                            value={withdrawAmount}
-                            onChange={(e) => setWithdrawAmount(e.target.value)}
-                            placeholder="0.0"
-                            className="mt-1 w-full rounded-lg border border-white/10 bg-white/5 px-3 py-2 text-white outline-none focus:border-primary/50"
-                          />
-                        </label>
-                        <button
-                          type="button"
-                          onClick={handleWithdraw}
-                          disabled={isPending}
-                          className="btn-primary mt-3 w-full px-4 py-2 text-sm disabled:opacity-50"
-                        >
-                          {isPending ? "Confirm…" : "Withdraw"}
-                        </button>
+                    <h3 className="text-sm font-medium text-white">Your supplied stocks</h3>
+                    {positions.map((position) => (
+                      <div key={position.asset.symbol} className="rounded-xl border border-white/10 bg-white/5 p-4">
+                        <div className="flex flex-wrap items-start justify-between gap-2">
+                          <div>
+                            <p className="font-semibold text-white">{position.asset.symbol}</p>
+                            <p className="text-xs text-muted">{position.asset.name}</p>
+                          </div>
+                          <div className="text-right">
+                            <p className="font-semibold tabular-nums text-white">
+                              {Number(position.amount).toLocaleString(undefined, { maximumFractionDigits: 6 })} {position.asset.symbol}
+                            </p>
+                            <p className="text-xs text-muted">
+                              {position.valueUsd === null ? "USD value unavailable" : `≈ ${position.valueUsd.toLocaleString(undefined, { maximumFractionDigits: 2 })}`}
+                            </p>
+                          </div>
+                        </div>
+                        {withdrawSymbol === position.asset.symbol ? (
+                          <div className="mt-3 space-y-2">
+                            <label className="block text-xs text-muted">Amount to withdraw ({position.asset.symbol})</label>
+                            <div className="flex gap-2">
+                              <input type="number" min="0" step="any" value={withdrawAmount}
+                                onChange={(e) => { setWithdrawAmount(e.target.value); setWithdrawAll(false); }}
+                                placeholder="0.0" className="min-w-0 flex-1 rounded-lg border border-white/10 bg-white/5 px-3 py-2 text-sm text-white" />
+                              <button type="button" onClick={() => { setWithdrawAmount(position.amount); setWithdrawAll(true); }}
+                                className="rounded-lg border border-primary/40 px-3 text-xs font-semibold text-primary">MAX</button>
+                            </div>
+                            <button type="button" onClick={handleWithdraw} disabled={isPending || !withdrawAmount}
+                              className="btn-primary w-full px-4 py-2 text-sm disabled:opacity-50">
+                              {isPending ? "Confirm in wallet…" : `Withdraw ${position.asset.symbol}`}
+                            </button>
+                          </div>
+                        ) : (
+                          <button type="button" onClick={() => { setWithdrawSymbol(position.asset.symbol); setWithdrawAmount(""); setWithdrawAll(false); }}
+                            className="mt-3 w-full rounded-lg border border-white/10 py-2 text-sm text-primary hover:bg-white/5">
+                            Withdraw
+                          </button>
+                        )}
                       </div>
-                    )}
+                    ))}
                   </div>
                 )}
               </>
@@ -461,7 +664,7 @@ export default function StocksEarnPage() {
         )}
 
         <p className="mt-8 text-xs text-muted">
-          Wallet: {address ?? "—"}. Always confirm live Aave reserve status before supplying. This app never holds your keys.
+          Wallet: {address ?? "—"}. Values shown are live on-chain supplied token amounts; USD values appear only when a current NAV price is available. This app never holds your keys.
         </p>
       </div>
     </>
