@@ -158,6 +158,7 @@ export const aaveSpokeAbi = [
 ] as const;
 
 export const aaveOracleAbi = [
+  { name: "decimals", type: "function", stateMutability: "view", inputs: [], outputs: [{ type: "uint8" }] },
   {
     name: "getReservePrice",
     type: "function",
@@ -168,6 +169,13 @@ export const aaveOracleAbi = [
 ] as const;
 
 export const aaveHubAbi = [
+  {
+    name: "getAssetLiquidity",
+    type: "function",
+    stateMutability: "view",
+    inputs: [{ name: "assetId", type: "uint256" }],
+    outputs: [{ type: "uint256" }],
+  },
   {
     name: "getAssetId",
     type: "function",
