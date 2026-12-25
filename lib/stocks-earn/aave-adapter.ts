@@ -89,6 +89,63 @@ export const aaveSpokeAbi = [
     outputs: [{ type: "uint256" }],
   },
   {
+    name: "getReserve",
+    type: "function",
+    stateMutability: "view",
+    inputs: [{ name: "reserveId", type: "uint256" }],
+    outputs: [{
+      name: "reserve",
+      type: "tuple",
+      components: [
+        { name: "underlying", type: "address" },
+        { name: "hub", type: "address" },
+        { name: "assetId", type: "uint16" },
+        { name: "decimals", type: "uint8" },
+        { name: "collateralRisk", type: "uint24" },
+        { name: "flags", type: "uint8" },
+        { name: "dynamicConfigKey", type: "uint32" },
+      ],
+    }],
+  },
+  {
+    name: "getReserveConfig",
+    type: "function",
+    stateMutability: "view",
+    inputs: [{ name: "reserveId", type: "uint256" }],
+    outputs: [{
+      name: "config",
+      type: "tuple",
+      components: [
+        { name: "collateralRisk", type: "uint24" },
+        { name: "paused", type: "bool" },
+        { name: "frozen", type: "bool" },
+        { name: "borrowable", type: "bool" },
+        { name: "receiveSharesEnabled", type: "bool" },
+      ],
+    }],
+  },
+  {
+    name: "getReserveSuppliedAssets",
+    type: "function",
+    stateMutability: "view",
+    inputs: [{ name: "reserveId", type: "uint256" }],
+    outputs: [{ type: "uint256" }],
+  },
+  {
+    name: "getReserveTotalDebt",
+    type: "function",
+    stateMutability: "view",
+    inputs: [{ name: "reserveId", type: "uint256" }],
+    outputs: [{ type: "uint256" }],
+  },
+  {
+    name: "ORACLE",
+    type: "function",
+    stateMutability: "view",
+    inputs: [],
+    outputs: [{ type: "address" }],
+  },
+  {
     name: "getReserveId",
     type: "function",
     stateMutability: "view",
@@ -96,6 +153,16 @@ export const aaveSpokeAbi = [
       { name: "hub", type: "address" },
       { name: "assetId", type: "uint256" },
     ],
+    outputs: [{ type: "uint256" }],
+  },
+] as const;
+
+export const aaveOracleAbi = [
+  {
+    name: "getReservePrice",
+    type: "function",
+    stateMutability: "view",
+    inputs: [{ name: "reserveId", type: "uint256" }],
     outputs: [{ type: "uint256" }],
   },
 ] as const;
