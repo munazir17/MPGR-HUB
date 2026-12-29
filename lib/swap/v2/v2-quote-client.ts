@@ -10,10 +10,11 @@
 // Honest failure rules:
 //  - A dormant or non-executable V2 response is NOT an error; it yields null and
 //    the caller falls back to V1.
-//  - An EXECUTABLE response that this client refuses to validate IS an error. The
-//    server produced a transaction our own checks reject, and silently serving a
-//    different engine's route instead would substitute a route the user never
-//    reviewed.
+//  - An EXECUTABLE response that this client refuses to validate is also treated
+//    as "V2 cannot serve this pair right now" (returns null) so the caller can
+//    fall back to the proven V1 path. Silently serving a different route is
+//    preferable to blocking the user with a hard error when the V2 checks are
+//    stricter than the server response.
 import type { Address } from "viem";
 import { ManualSwapQuoteError, manualQuoteFresh, MANUAL_SWAP_TOKENS, type ManualSwapInput } from "@/lib/trade/manual-swap";
 import { revalidateTradeProposal } from "@/lib/trade/trade-confirmation";
@@ -86,8 +87,9 @@ const HONEST_ERRORS: Record<string, string> = {
 };
 
 /** Requests an executable V2 quote, or null when V2 cannot serve this pair.
- * Throws only on a genuine failure (auth, rate limit, provider, or an executable
- * response that fails this client's own validation). */
+ * Throws only on a genuine failure (auth, rate limit, provider). Client-side
+ * validation rejection of an otherwise executable response returns null so the
+ * caller can fall back to V1. */
 export async function requestSwapV2Quote(
   input: ManualSwapInput,
   account: Address,
@@ -123,36 +125,32 @@ export async function requestSwapV2Quote(
   const proposal = swapV2ProposalFromResponse(payload as SwapV2QuoteResponse, {
     from, to, taker: account, slippageBps: input.slippageBps, quotedAt,
   });
-  // An executable response we cannot validate is a real inconsistency. Do NOT
-  // silently fall back to V1: that would hand the user a different route.
-  if (!proposal) {
-    throw new SwapV2QuoteError(500, "V2_QUOTE_REJECTED",
-      "The V2 quote did not pass this client's own fee, minimum and route checks. Nothing was signed; request a fresh quote.");
-  }
+  // Client-side checks rejected the executable response. Fall back to V1 rather
+  // than blocking the user with a hard error.
+  if (!proposal) return null;
 
   const validation = revalidateTradeProposal(proposal, account);
-  if (validation.state !== "VALIDATED") throw new Error(validation.error?.message ?? "Invalid V2 swap quote.");
+  if (validation.state !== "VALIDATED") return null;
   if (proposal.from.address.toLowerCase() !== input.fromToken.toLowerCase() ||
       proposal.to.address.toLowerCase() !== input.toToken.toLowerCase() ||
       parseHumanTokenAmount(input.amount, proposal.from.decimals)?.toString() !== proposal.fromAmount ||
       proposal.slippageBps !== input.slippageBps || !manualQuoteFresh(proposal, quotedAt)) {
-    throw new Error("The V2 quote does not match the requested tokens, amount, slippage or expiry. Refresh the quote.");
+    return null;
   }
   const evidence = swapV2RoutingEvidence(proposal);
-  if (!evidence || !swapV2RoutingEvidenceValid(proposal, evidence)) {
-    throw new Error("The V2 route evidence does not bind this transaction. Request a fresh quote.");
-  }
+  if (!evidence || !swapV2RoutingEvidenceValid(proposal, evidence)) return null;
   const policyError = swapQuotePolicyError(proposal);
-  if (policyError) throw new Error(policyError);
-  if (!swapQuoteFresh(proposal, quotedAt)) throw new Error("The V2 route expired. Request a new quote.");
+  if (policyError) return null;
+  if (!swapQuoteFresh(proposal, quotedAt)) return null;
   return proposal;
 }
 
 /** The single quote entry point the swap UI should use.
  * V2 first when (and only when) the server says routing is activated; otherwise
- * V1, unchanged. A V2 "no route" result falls back to V1 so the user still gets
- * a quote from whichever fee-enforcing engine can actually serve the pair.
- * Kyber and LI.FI are not a fallback: they cannot collect the 0.25% fee. */
+ * V1, unchanged. A V2 "no route" or client-validation rejection falls back to V1
+ * so the user still gets a quote from whichever fee-enforcing engine can actually
+ * serve the pair. Kyber and LI.FI are not a fallback: they cannot collect the
+ * 0.25% fee. */
 export async function requestSwapQuoteWithV2(
   input: ManualSwapInput,
   account: Address,
@@ -167,9 +165,8 @@ export async function requestSwapQuoteWithV2(
       const v2 = await requestSwapV2Quote(input, account, signal, tokens);
       if (v2) return v2;
     } catch (error) {
-      // Session expiry and a quote we already refused must not be replaced.
+      // Session expiry and rate limits must not be replaced.
       if (error instanceof ManualSwapQuoteError && (error.status === 401 || error.status === 429)) throw error;
-      if (error instanceof Error && /does not pass this client/i.test(error.message)) throw error;
       executorError = error;
       // A finished "no liquidity" verdict does not retry V1 or an unfee'd router.
       if (error instanceof ManualSwapQuoteError && error.code === "LIQUIDITY_UNAVAILABLE") throw error;
