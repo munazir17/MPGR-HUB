@@ -298,7 +298,14 @@ export default function StocksEarnPage() {
       setTxStatus("Approval submitted. Confirm in wallet, then supply will proceed.");
 
       await writeContractAsync(prepareSupply(reserveId, amount, address));
-      setTxStatus(`Supply of ${supplyAmount} ${supplyIntent} submitted. Confirm in your wallet.`);
+      setTxStatus(`Supply of ${supplyAmount} ${supplyIntent} submitted. Confirm in your wallet. Positions will update shortly.`);
+      // Refresh positions and account data after submission
+      setTimeout(() => {
+        suppliedReads.refetch?.();
+        assetIdReads.refetch?.();
+        reserveIdReads.refetch?.();
+        refetchAccountData();
+      }, 3000);
 
       if (selectedAsset?.navPrice) {
         const usd = amountNum * selectedAsset.navPrice;
@@ -417,7 +424,7 @@ export default function StocksEarnPage() {
             <button
               key={t.id}
               type="button"
-              onClick={() => setTab(t.id)}
+              onClick={() => { setTab(t.id); setTxStatus(null); }}
               className={`flex items-center gap-1.5 rounded-full px-3 py-1.5 text-sm ${
                 tab === t.id ? "bg-primary/20 text-white" : "text-muted hover:text-white"
               }`}
@@ -435,6 +442,11 @@ export default function StocksEarnPage() {
         {tab === "overview" && (
           <StocksEarnMarkets
             onSupply={handleSupplyClick}
+            onWithdraw={(symbol) => {
+              setWithdrawSymbol(symbol);
+              setTab("portfolio");
+              setTxStatus(null);
+            }}
             personalPositions={positions.map((position) => ({
               symbol: position.asset.symbol,
               amount: position.amount,
@@ -458,6 +470,8 @@ export default function StocksEarnPage() {
             )}
             {!isConnected || !onBase ? (
               <EmptyState icon={Shield} title="Wallet required" description="Connect on Base to supply collateral." />
+            ) : loading || !catalog.length ? (
+              <p className="text-sm text-muted">Loading market catalog…</p>
             ) : !selectedAsset ? (
               <EmptyState icon={ArrowDownToLine} title="Select an asset" description="Choose a stock from the Overview tab to supply." />
             ) : (
@@ -541,14 +555,26 @@ export default function StocksEarnPage() {
                 <button
                   type="button"
                   onClick={handleBorrow}
-                  disabled={isPending}
+                  disabled={isPending || maxBorrowRaw <= 0n}
                   className="btn-primary w-full px-4 py-2.5 text-sm disabled:opacity-50"
                 >
                   {isPending ? "Confirm in wallet…" : "Borrow USDC"}
                 </button>
-                <p className="text-xs text-muted">
-                  Borrowing is enabled once you have supplied collateral and the position is confirmed on-chain.
-                </p>
+                {maxBorrowRaw <= 0n && positions.length > 0 && (
+                  <p className="text-xs text-amber-200">
+                    Collateral is supplied but available USDC is currently 0. Wait for on-chain confirmation or refresh. Health factor and limits update after the position is fully recognized.
+                  </p>
+                )}
+                {maxBorrowRaw <= 0n && positions.length === 0 && (
+                  <p className="text-xs text-muted">
+                    Supply stock collateral first. Borrowing becomes available once the position is confirmed on-chain.
+                  </p>
+                )}
+                {maxBorrowRaw > 0n && (
+                  <p className="text-xs text-muted">
+                    Confirm the transaction in your wallet. This app never holds your keys.
+                  </p>
+                )}
               </div>
             )}
           </GlassCard>
@@ -627,7 +653,7 @@ export default function StocksEarnPage() {
                             <p className="text-xs text-muted">{position.asset.name}</p>
                           </div>
                           <div className="text-right">
-                            <p className="font-semibold tabular-nums text-white">
+                            <p className="font-semibold text-white">
                               {Number(position.amount).toLocaleString(undefined, { maximumFractionDigits: 6 })} {position.asset.symbol}
                             </p>
                             <p className="text-xs text-muted">

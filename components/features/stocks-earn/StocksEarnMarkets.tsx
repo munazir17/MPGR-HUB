@@ -2,7 +2,7 @@
 "use client";
 
 import Link from "next/link";
-import { ArrowDownToLine, Banknote, TrendingUp } from "lucide-react";
+import { ArrowDownToLine, Banknote, TrendingUp, ArrowUpFromLine } from "lucide-react";
 import { GlassCard } from "@/components/ui/GlassCard";
 import { AAVE_MARKETS_SNAPSHOT, AAVE_TOTAL_SUPPLIED, AAVE_TOTAL_BORROWED } from "@/lib/stocks-earn/aave-markets";
 
@@ -24,8 +24,8 @@ interface PersonalPosition {
 }
 
 interface StocksEarnMarketsProps {
-  /** When provided (on /stocks-earn), Supply switches to Earn tab with the symbol. */
   onSupply?: (symbol: string) => void;
+  onWithdraw?: (symbol: string) => void;
   personalPositions?: PersonalPosition[];
   positionsLoading?: boolean;
   isConnected?: boolean;
@@ -33,6 +33,7 @@ interface StocksEarnMarketsProps {
 
 export function StocksEarnMarkets({
   onSupply,
+  onWithdraw,
   personalPositions = [],
   positionsLoading = false,
   isConnected = false,
@@ -56,7 +57,7 @@ export function StocksEarnMarkets({
         {!onSupply && (
           <Link
             href="/stocks-earn"
-            className="inline-flex items-center gap-1.5 rounded-full bg-primary/15 px-4 py-2 text-sm font-medium text-primary hover:bg-primary/25"
+            className="inline-flex items-items gap-1.5 rounded-full bg-primary/15 px-4 py-2 text-sm font-medium text-primary hover:bg-primary/25"
           >
             Open full market <TrendingUp className="h-4 w-4" />
           </Link>
@@ -84,6 +85,15 @@ export function StocksEarnMarkets({
                   <p className="text-xs text-muted">
                     {position.valueUsd === null ? "USD value unavailable" : `≈ ${position.valueUsd.toLocaleString(undefined, { maximumFractionDigits: 2 })}`}
                   </p>
+                  {onWithdraw && (
+                    <button
+                      type="button"
+                      onClick={() => onWithdraw(position.symbol)}
+                      className="mt-3 flex w-full items-center justify-center gap-1.5 rounded-lg border border-white/10 py-1.5 text-xs font-medium text-primary hover:bg-white/5"
+                    >
+                      <ArrowUpFromLine className="h-3.5 w-3.5" /> Withdraw
+                    </button>
+                  )}
                 </div>
               ))}
             </div>
@@ -91,7 +101,6 @@ export function StocksEarnMarkets({
         </GlassCard>
       )}
 
-      {/* Market overview stats — market snapshot, not this wallet's position */}
       <div className="mb-8 grid gap-3 sm:grid-cols-3">
         <GlassCard className="p-4">
           <p className="text-xs uppercase tracking-wide text-muted">Market Total Supplied</p>
@@ -107,7 +116,6 @@ export function StocksEarnMarkets({
         </GlassCard>
       </div>
 
-      {/* USDC card first \u2014 the only borrowable */}
       {usdc && (
         <GlassCard className="mb-6 p-5 md:p-6">
           <div className="flex flex-col gap-4 md:flex-row md:items-center md:justify-between">
@@ -142,75 +150,88 @@ export function StocksEarnMarkets({
         </GlassCard>
       )}
 
-      {/* Stock collateral cards */}
       <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
-        {stocks.map((asset) => (
-          <GlassCard key={asset.symbol} className="group p-4 transition-all hover:border-primary/30">
-            <div className="flex items-start justify-between">
-              <div>
-                <p className="font-semibold text-white">{asset.symbol}</p>
-                <p className="text-xs text-muted line-clamp-1">{asset.name}</p>
+        {stocks.map((asset) => {
+          const hasPosition = personalBySymbol.has(asset.symbol);
+          return (
+            <GlassCard key={asset.symbol} className="group p-4 transition-all hover:border-primary/30">
+              <div className="flex items-start justify-between">
+                <div>
+                  <p className="font-semibold text-white">{asset.symbol}</p>
+                  <p className="text-xs text-muted line-clamp-1">{asset.name}</p>
+                </div>
+                <span className="rounded-full bg-white/5 px-2 py-0.5 text-[10px] text-muted">Collateral</span>
               </div>
-              <span className="rounded-full bg-white/5 px-2 py-0.5 text-[10px] text-muted">Collateral</span>
-            </div>
 
-            <div className="mt-4 space-y-2 text-sm">
-              <div className="flex justify-between">
-                <span className="text-muted">Supplied</span>
-                <span className="font-medium tabular-nums text-white">{formatUsd(asset.totalSuppliedUsd)}</span>
-              </div>
-              {personalBySymbol.has(asset.symbol) && (
+              <div className="mt-4 space-y-2 text-sm">
                 <div className="flex justify-between">
-                  <span className="text-muted">You supplied</span>
-                  <span className="font-medium tabular-nums text-primary">
-                    {Number(personalBySymbol.get(asset.symbol)?.amount ?? 0).toLocaleString(undefined, { maximumFractionDigits: 6 })} {asset.symbol}
+                  <span className="text-muted">Supplied</span>
+                  <span className="font-medium tabular-nums text-white">{formatUsd(asset.totalSuppliedUsd)}</span>
+                </div>
+                {hasPosition && (
+                  <div className="flex justify-between">
+                    <span className="text-muted">You supplied</span>
+                    <span className="font-medium tabular-nums text-primary">
+                      {Number(personalBySymbol.get(asset.symbol)?.amount ?? 0).toLocaleString(undefined, { maximumFractionDigits: 6 })} {asset.symbol}
+                    </span>
+                  </div>
+                )}
+                <div className="flex justify-between">
+                  <span className="text-muted">Supply APY</span>
+                  <span className="tabular-nums text-white">0.00%</span>
+                </div>
+                <div className="flex justify-between">
+                  <span className="text-muted">Collateral Factor</span>
+                  <span className="tabular-nums text-white">
+                    {asset.collateralFactor ? `${(asset.collateralFactor * 100).toFixed(0)}%` : "\u2014"}
                   </span>
                 </div>
-              )}
-              <div className="flex justify-between">
-                <span className="text-muted">Supply APY</span>
-                <span className="tabular-nums text-white">0.00%</span>
               </div>
-              <div className="flex justify-between">
-                <span className="text-muted">Collateral Factor</span>
-                <span className="tabular-nums text-white">
-                  {asset.collateralFactor ? `${(asset.collateralFactor * 100).toFixed(0)}%` : "\u2014"}
-                </span>
-              </div>
-            </div>
 
-            <div className="mt-4 flex gap-2">
-              {onSupply ? (
-                <button
-                  type="button"
-                  onClick={() => onSupply(asset.symbol)}
-                  className="flex flex-1 items-center justify-center gap-1.5 rounded-lg bg-primary/15 py-2 text-xs font-medium text-primary hover:bg-primary/25"
-                >
-                  <ArrowDownToLine className="h-3.5 w-3.5" /> Supply
-                </button>
-              ) : (
-                <Link
-                  href="/stocks-earn"
-                  className="flex flex-1 items-center justify-center gap-1.5 rounded-lg bg-primary/15 py-2 text-xs font-medium text-primary hover:bg-primary/25"
-                >
-                  <ArrowDownToLine className="h-3.5 w-3.5" /> Supply
-                </Link>
-              )}
-              <button
-                type="button"
-                disabled
-                className="flex flex-1 cursor-not-allowed items-center justify-center gap-1.5 rounded-lg bg-white/5 py-2 text-xs text-muted/60"
-                title="Stocks are collateral-only. Borrow USDC instead."
-              >
-                <Banknote className="h-3.5 w-3.5" /> Borrow
-              </button>
-            </div>
-          </GlassCard>
-        ))}
+              <div className="mt-4 flex gap-2">
+                {onSupply ? (
+                  <button
+                    type="button"
+                    onClick={() => onSupply(asset.symbol)}
+                    className="flex flex-1 items-center justify-center gap-1.5 rounded-lg bg-primary/15 py-2 text-xs font-medium text-primary hover:bg-primary/25"
+                  >
+                    <ArrowDownToLine className="h-3.5 w-3.5" /> Supply
+                  </button>
+                ) : (
+                  <Link
+                    href="/stocks-earn"
+                    className="flex flex-1 items-center justify-center gap-1.5 rounded-lg bg-primary/15 py-2 text-xs font-medium text-primary hover:bg-primary/25"
+                  >
+                    <ArrowDownToLine className="h-3.5 w-3.5" /> Supply
+                  </Link>
+                )}
+                {hasPosition && onWithdraw ? (
+                  <button
+                    type="button"
+                    onClick={() => onWithdraw(asset.symbol)}
+                    className="flex flex-1 items-center justify-center gap-1.5 rounded-lg border border-white/10 py-2 text-xs font-medium text-primary hover:bg-white/5"
+                  >
+                    <ArrowUpFromLine className="h-3.5 w-3.5" /> Withdraw
+                  </button>
+                ) : (
+                  <button
+                    type="button"
+                    disabled
+                    className="flex flex-1 cursor-not-allowed items-center justify-center gap-1.5 rounded-lg bg-white/5 py-2 text-xs text-muted/60"
+                    title="Stocks are collateral-only. Borrow USDC from the Borrow tab."
+                  >
+                    <Banknote className="h-3.5 w-3.5" /> Borrow
+                  </button>
+                )}
+              </div>
+            </GlassCard>
+          );
+        })}
       </div>
 
       <p className="mt-6 text-center text-[11px] leading-relaxed text-muted/70">
-        Powered by Aave V4 Equities Hub on Base. Data is a market snapshot. Stocks are collateral-only and cannot be borrowed.\n        Not financial advice. Availability depends on your jurisdiction. Always confirm live status on-chain before supplying.
+        Powered by Aave V4 Equities Hub on Base. Data is a market snapshot. Stocks are collateral-only and cannot be borrowed.
+        Not financial advice. Availability depends on your jurisdiction. Always confirm live status on-chain before supplying.
       </p>
     </section>
   );
