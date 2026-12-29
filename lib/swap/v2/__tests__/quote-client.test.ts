@@ -3,8 +3,8 @@
 // The safety claim under test: while the gate is dormant, `requestSwapQuoteWithV2`
 // is exactly today's V1 call — it never contacts the V2 quote endpoint and never
 // changes a quote outcome. Once activated, V2 is primary, V1 is the fallback, and
-// an executable V2 response that fails this client's own validation is an ERROR
-// rather than a silent route substitution.
+// an executable V2 response that fails this client's own validation returns null
+// so the dispatcher falls back to V1 rather than blocking the user.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Address } from "viem";
 
@@ -133,35 +133,35 @@ describe("quote dispatch while ACTIVATED", () => {
     expect(mocks.v1Quote).not.toHaveBeenCalled();
   });
 
-  it("refuses an executable response that fails its own validation, instead of substituting V1", async () => {
+  it("falls back to V1 when an executable response fails client validation", async () => {
     const tampered = activatedResponse();
     tampered.fee = "0"; // fee skipped: the adapter must reject it
     activate(tampered);
-    await expect(requestSwapV2Quote(input, TAKER, undefined, TOKENS)).rejects.toBeInstanceOf(SwapV2QuoteError);
-    await expect(requestSwapQuoteWithV2(input, TAKER, undefined, TOKENS)).rejects.toThrow(/did not pass this client/i);
-    expect(mocks.v1Quote).not.toHaveBeenCalled();
+    // Client checks reject → null, so the dispatcher falls back to V1.
+    expect(await requestSwapV2Quote(input, TAKER, undefined, TOKENS)).toBeNull();
+    mocks.v1Quote.mockResolvedValue({ id: "v1-after-reject" });
+    const p = await requestSwapQuoteWithV2(input, TAKER, undefined, TOKENS);
+    expect(p).toEqual({ id: "v1-after-reject" });
+    expect(mocks.v1Quote).toHaveBeenCalledTimes(1);
   });
 
-  it("rejects a quote whose slippage differs from what was requested", async () => {
-    // Two layers guard this: the adapter cross-checks `slippageBps` and the
-    // minimum against the requested value, and `requestSwapV2Quote` re-checks the
-    // adapted proposal against the input. The adapter fires first, which is the
-    // stronger of the two because it also recomputes the minimum. Either way a
-    // mismatched quote can never be returned.
+  it("falls back to V1 when slippage differs from what was requested", async () => {
     activate(activatedResponse());
     const mismatched: ManualSwapInput = { ...input, slippageBps: 200 };
-    await expect(requestSwapV2Quote(mismatched, TAKER, undefined, TOKENS)).rejects.toBeInstanceOf(SwapV2QuoteError);
-    await expect(requestSwapV2Quote(mismatched, TAKER, undefined, TOKENS)).rejects.toThrow(/did not pass this client|does not match the requested/i);
+    expect(await requestSwapV2Quote(mismatched, TAKER, undefined, TOKENS)).toBeNull();
+    mocks.v1Quote.mockResolvedValue({ id: "v1-slippage" });
+    const p = await requestSwapQuoteWithV2(mismatched, TAKER, undefined, TOKENS);
+    expect(p).toEqual({ id: "v1-slippage" });
   });
 
-  it("rejects a quote for a different receive token than the one requested", async () => {
+  it("falls back to V1 when the receive token differs from the one requested", async () => {
     activate(activatedResponse());
     const otherTokens = [sellTokens.from, { ...sellTokens.to, address: "0xc333333333333333333333333333333333333333" as Address }];
     const mismatched: ManualSwapInput = { ...input, toToken: otherTokens[1].address };
-    // The intent inspector catches this first and says exactly why: the calldata
-    // does not deliver the token the user asked to receive. A substituted receive
-    // token can never be returned as a quote.
-    await expect(requestSwapV2Quote(mismatched, TAKER, undefined, otherTokens)).rejects.toThrow(/receive token|did not pass this client|does not match the requested/i);
+    expect(await requestSwapV2Quote(mismatched, TAKER, undefined, otherTokens)).toBeNull();
+    mocks.v1Quote.mockResolvedValue({ id: "v1-token" });
+    const p = await requestSwapQuoteWithV2(mismatched, TAKER, undefined, otherTokens);
+    expect(p).toEqual({ id: "v1-token" });
   });
 
   it("rejects a quote prepared for a different wallet", async () => {
