@@ -155,6 +155,17 @@ export const aaveSpokeAbi = [
     ],
     outputs: [{ type: "uint256" }],
   },
+  {
+    name: "setUsingAsCollateral",
+    type: "function",
+    stateMutability: "nonpayable",
+    inputs: [
+      { name: "reserveId", type: "uint256" },
+      { name: "usingAsCollateral", type: "bool" },
+      { name: "onBehalfOf", type: "address" },
+    ],
+    outputs: [],
+  },
 ] as const;
 
 export const aaveOracleAbi = [
@@ -255,5 +266,14 @@ export function prepareApprove(token: Address, spender: Address, amount: bigint)
     abi: erc20Abi,
     functionName: "approve" as const,
     args: [spender, amount] as const,
+  };
+}
+
+export function prepareSetUsingAsCollateral(reserveId: bigint, usingAsCollateral: boolean, user: Address) {
+  return {
+    address: AAVE_SPOKE,
+    abi: aaveSpokeAbi,
+    functionName: "setUsingAsCollateral" as const,
+    args: [reserveId, usingAsCollateral, user] as const,
   };
 }
