@@ -17,6 +17,7 @@ import {
   prepareSupply,
   prepareWithdraw,
   prepareBorrow,
+  prepareRepay,
   prepareSetUsingAsCollateral,
   aaveHubAbi,
   aaveSpokeAbi,
@@ -54,6 +55,7 @@ export default function StocksEarnPage() {
   const [withdrawSymbol, setWithdrawSymbol] = useState<string | null>(null);
   const [withdrawAll, setWithdrawAll] = useState(false);
   const [borrowAmount, setBorrowAmount] = useState("");
+  const [repayAmount, setRepayAmount] = useState("");
 
   const { writeContractAsync, isPending } = useWriteContract();
   const publicClient = usePublicClient({ chainId: base.id });
@@ -222,6 +224,26 @@ export default function StocksEarnPage() {
     query: { enabled: onBase && usdcAssetId !== undefined },
   });
   const usdcReserveId = usdcReserveIdData as bigint | undefined;
+
+  // USDC balance and debt for repay
+  const { data: usdcBalanceData, refetch: refetchUsdcBalance } = useReadContract({
+    address: USDC,
+    abi: erc20Abi,
+    functionName: "balanceOf",
+    args: address ? [address] : undefined,
+    query: { enabled: !!address && onBase, refetchInterval: 15_000 },
+  });
+  const usdcBalanceFormatted = usdcBalanceData ? formatUnits(usdcBalanceData as bigint, 6) : "0";
+
+  const { data: usdcDebtData, refetch: refetchUsdcDebt } = useReadContract({
+    address: AAVE_SPOKE,
+    abi: aaveSpokeAbi,
+    functionName: "getUserTotalDebt",
+    args: usdcReserveId !== undefined && address ? [usdcReserveId, address] : undefined,
+    query: { enabled: !!address && onBase && usdcReserveId !== undefined, refetchInterval: 15_000 },
+  });
+  const usdcDebtRaw = (usdcDebtData as bigint | undefined) ?? 0n;
+  const usdcDebtFormatted = usdcDebtRaw > 0n ? formatUnits(usdcDebtRaw, 6) : "0";
   const { data: usdcReserve } = useReadContract({
     address: AAVE_SPOKE, abi: aaveSpokeAbi, functionName: "getReserve",
     args: usdcReserveId !== undefined ? [usdcReserveId] : undefined,
@@ -406,7 +428,44 @@ export default function StocksEarnPage() {
     }
   }
 
-  const tabs: { id: Tab; label: string; icon: typeof Coins }[] = [
+  
+  async function handleRepay() {
+    if (!address || !onBase || !usdcReserveId || !repayAmount) {
+      setTxStatus("Enter a USDC amount to repay.");
+      return;
+    }
+    let amount: bigint;
+    try { amount = parseUnits(repayAmount, 6); }
+    catch { setTxStatus("Enter a valid USDC amount."); return; }
+    if (amount <= 0n) {
+      setTxStatus("Enter an amount greater than 0.");
+      return;
+    }
+    if (usdcDebtRaw > 0n && amount > usdcDebtRaw) {
+      amount = usdcDebtRaw; // cap at debt
+    }
+    setTxStatus("Approving USDC for repay…");
+    try {
+      await writeContractAsync(prepareApprove(USDC, AAVE_SPOKE, 2n ** 256n - 1n));
+      setTxStatus("Repaying USDC…");
+      const request = await publicClient!.simulateContract({
+        ...prepareRepay(usdcReserveId, amount, address),
+        account: address,
+      });
+      await writeContractAsync(request.request);
+      setTxStatus(`Repay of ${formatUnits(amount, 6)} USDC submitted.`);
+      setRepayAmount("");
+      setTimeout(() => {
+        refetchAccountData();
+        refetchUsdcDebt();
+        refetchUsdcBalance();
+      }, 3000);
+    } catch {
+      setTxStatus("Repay cancelled or failed. Check your USDC balance and allowance.");
+    }
+  }
+
+const tabs: { id: Tab; label: string; icon: typeof Coins }[] = [
     { id: "overview", label: "Overview", icon: Layers },
     { id: "earn", label: "Earn", icon: ArrowDownToLine },
     { id: "borrow", label: "Borrow", icon: Banknote },
@@ -660,6 +719,62 @@ export default function StocksEarnPage() {
                     Confirm the transaction in your wallet. This app never holds your keys.
                   </p>
                 )}
+
+                {/* Repay section */}
+                <div className="mt-6 border-t border-white/10 pt-6">
+                  <h3 className="mb-2 text-base font-medium text-white">Repay USDC</h3>
+                  <p className="mb-3 text-sm text-muted">
+                    Repay your borrowed USDC to improve your health factor or free up collateral.
+                  </p>
+                  <div className="mb-3 rounded-lg border border-white/10 bg-white/5 p-3 text-sm">
+                    <div className="flex justify-between">
+                      <span className="text-muted">Your USDC debt</span>
+                      <span className="font-medium text-white">{Number(usdcDebtFormatted).toLocaleString(undefined, { maximumFractionDigits: 4 })} USDC</span>
+                    </div>
+                    <div className="mt-1 flex justify-between text-xs text-muted">
+                      <span>Wallet USDC</span>
+                      <span>{Number(usdcBalanceFormatted).toLocaleString(undefined, { maximumFractionDigits: 2 })} USDC</span>
+                    </div>
+                  </div>
+                  {Number(usdcDebtFormatted) > 0 ? (
+                    <>
+                      <label className="block text-sm text-muted">
+                        Amount to repay
+                        <div className="mt-1 flex gap-2">
+                          <input
+                            type="number"
+                            min="0"
+                            step="any"
+                            value={repayAmount}
+                            onChange={(e) => setRepayAmount(e.target.value)}
+                            placeholder="0.0"
+                            className="min-w-0 flex-1 rounded-lg border border-white/10 bg-white/5 px-3 py-2 text-white outline-none focus:border-primary/50"
+                          />
+                          <button
+                            type="button"
+                            onClick={() => setRepayAmount(usdcDebtFormatted)}
+                            className="rounded-lg border border-primary/40 px-3 text-xs font-semibold text-primary"
+                          >
+                            MAX
+                          </button>
+                        </div>
+                      </label>
+                      <button
+                        type="button"
+                        onClick={handleRepay}
+                        disabled={isPending || !repayAmount}
+                        className="mt-3 btn-primary w-full px-4 py-2.5 text-sm disabled:opacity-50"
+                      >
+                        {isPending ? "Confirm in wallet…" : "Repay USDC"}
+                      </button>
+                      <p className="mt-2 text-xs text-muted">
+                        You will approve USDC then repay. Confirm both in your wallet.
+                      </p>
+                    </>
+                  ) : (
+                    <p className="text-sm text-muted">No USDC debt to repay.</p>
+                  )}
+                </div>
               </div>
             )}
           </GlassCard>
