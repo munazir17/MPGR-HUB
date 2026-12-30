@@ -588,7 +588,7 @@ export default function StocksEarnPage() {
                     <p className="mt-1 text-xs text-muted">
                       Collateral value ≈ ${collateralValueUsd.toFixed(2)}
                     </p>
-                  </p>
+                  )}
                   {positions.length > 0 && activeCollateralCount === 0 && (
                     <div className="mt-3 rounded-lg border border-amber-500/30 bg-amber-500/10 p-2 text-xs text-amber-200">
                       You have supplied stocks but they are not yet enabled as collateral.
