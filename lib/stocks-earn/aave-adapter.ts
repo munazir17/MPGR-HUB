@@ -3,14 +3,57 @@
 // User always signs; we never hold keys. Prefer simulate before write.
 
 import type { Address } from "viem";
-import { AAVE_V4_COINBASE_STOCKS_SPOKE, AAVE_V4_COINBASE_STOCKS_HUB, USDC_BASE } from "./constants";
+import {
+  AAVE_V4_COINBASE_STOCKS_SPOKE,
+  AAVE_V4_COINBASE_STOCKS_HUB,
+  USDC_BASE,
+  STOCKS_EARN_FEE_WRAPPER,
+} from "./constants";
 
 export const AAVE_SPOKE = AAVE_V4_COINBASE_STOCKS_SPOKE as Address;
 export const AAVE_HUB = AAVE_V4_COINBASE_STOCKS_HUB as Address;
 export const USDC = USDC_BASE as Address;
+export const FEE_WRAPPER = STOCKS_EARN_FEE_WRAPPER as Address;
 
-// Minimal ABI fragments for Aave V4 Spoke on Base Equities Hub.
-// getUserAccountData returns the V4 UserAccountData struct (WAD health factor).
+export const feeWrapperAbi = [
+  {
+    name: "borrowWithFee",
+    type: "function",
+    stateMutability: "nonpayable",
+    inputs: [
+      { name: "reserveId", type: "uint256" },
+      { name: "amount", type: "uint256" },
+    ],
+    outputs: [],
+  },
+  {
+    name: "repayWithFee",
+    type: "function",
+    stateMutability: "nonpayable",
+    inputs: [
+      { name: "reserveId", type: "uint256" },
+      { name: "amount", type: "uint256" },
+    ],
+    outputs: [],
+  },
+  {
+    name: "quoteFee",
+    type: "function",
+    stateMutability: "pure",
+    inputs: [{ name: "amount", type: "uint256" }],
+    outputs: [{ name: "fee", type: "uint256" }],
+  },
+  {
+    name: "FEE_BPS",
+    type: "function",
+    stateMutability: "view",
+    inputs: [],
+    outputs: [{ type: "uint16" }],
+  },
+] as const;
+
+// ... (rest of existing aaveSpokeAbi, aaveOracleAbi, aaveHubAbi, erc20Abi stay the same)
+
 export const aaveSpokeAbi = [
   {
     name: "supply",
@@ -261,6 +304,15 @@ export function prepareBorrow(reserveId: bigint, amount: bigint, user: Address) 
   };
 }
 
+export function prepareBorrowWithFee(reserveId: bigint, amount: bigint) {
+  return {
+    address: FEE_WRAPPER,
+    abi: feeWrapperAbi,
+    functionName: "borrowWithFee" as const,
+    args: [reserveId, amount] as const,
+  };
+}
+
 export function prepareWithdraw(reserveId: bigint, amount: bigint, to: Address) {
   return {
     address: AAVE_SPOKE,
@@ -294,5 +346,14 @@ export function prepareRepay(reserveId: bigint, amount: bigint, user: Address) {
     abi: aaveSpokeAbi,
     functionName: "repay" as const,
     args: [reserveId, amount, user] as const,
+  };
+}
+
+export function prepareRepayWithFee(reserveId: bigint, amount: bigint) {
+  return {
+    address: FEE_WRAPPER,
+    abi: feeWrapperAbi,
+    functionName: "repayWithFee" as const,
+    args: [reserveId, amount] as const,
   };
 }

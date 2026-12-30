@@ -13,6 +13,16 @@ export const AAVE_V4_COINBASE_STOCKS_HUB =
 export const USDC_BASE =
   "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913" as const;
 
+// Atomic fee wrapper for borrow/repay. Update this after deploying
+// script/DeployStocksEarnFeeWrapper.s.sol. Until set, the UI falls back to
+// direct Spoke calls (fee is not collected).
+export const STOCKS_EARN_FEE_WRAPPER =
+  "0xd2B56f0998aBe25caDcE7BB91413A6d749AC5DcD" as const;
+
+export const STOCKS_EARN_FEE_BPS = 25 as const;
+export const STOCKS_EARN_FEE_RECIPIENT =
+  "0x96F7fb5C4277BD1190fb6eF4820eBC96bA6964A4" as const;
+
 // Known assets that Aave V4 Coinbase Stocks spoke has accepted as collateral
 // (collateral-only; USDC is the only borrowable). This list is a snapshot.
 // Live discovery must still query the spoke reserves() before enabling actions.
