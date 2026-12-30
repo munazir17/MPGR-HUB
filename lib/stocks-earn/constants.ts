@@ -17,7 +17,7 @@ export const USDC_BASE =
 // script/DeployStocksEarnFeeWrapper.s.sol. Until set, the UI falls back to
 // direct Spoke calls (fee is not collected).
 export const STOCKS_EARN_FEE_WRAPPER =
-  "0x0000000000000000000000000000000000000000" as const;
+  "0xd2B56f0998aBe25caDcE7BB91413A6d749AC5DcD" as const;
 
 export const STOCKS_EARN_FEE_BPS = 25 as const;
 export const STOCKS_EARN_FEE_RECIPIENT =
