@@ -97,7 +97,7 @@ export const OFFICIAL_LIST_SOURCES = [
 
 /** Official underlying-company display names for the B20 catalog. */
 const B20_OFFICIAL_COMPANY: Readonly<Record<string, string>> = Object.freeze({
-  NVDAc: "NVIDIA", AAPLc: "Apple", GOOGLc: "Alphabet", METAc: "Meta",
+  NVDAc: "NVIDIA", AAPLc: "Apple", GOOGLc: "Alphabet", METAc: "Meta", ANTc: "Anthropic",
   AMZNc: "Amazon", MSFTc: "Microsoft", TSLAc: "Tesla", MSTRc: "Strategy",
   SNDKc: "SanDisk", SPCXc: "SpaceX", COINc: "Coinbase", CRCLc: "Circle", INTCc: "Intel",
   AMDc: "Advanced Micro Devices, Inc.", ASTSc: "AST SpaceMobile, Inc.", AVGOc: "Broadcom Inc.",
@@ -362,7 +362,7 @@ const WRAPPED_AND_STABLE_ENTRIES: readonly BasePairEntry[] = [
 
 /** Issued B20 stocks shown on the live tape, in stable product order. */
 const TAPE_STOCK_TICKERS = [
-  "NVDAc","AAPLc","GOOGLc","METAc","AMZNc","MSFTc","TSLAc","SPCXc","SNDKc","MSTRc",
+  "NVDAc","AAPLc","GOOGLc","METAc","ANTc","AMZNc","MSFTc","TSLAc","SPCXc","SNDKc","MSTRc",
   "AMDc","ASTSc","AVGOc","BEc","CAKEc","DJTc","DUOLc","GMEc","HIMSc","HTZc","LLYc","MRNAc","MRVLc","MUc","NFLXc","NVAXc","ORCLc","PFEc","PLTRc","PMc","PTONc","PYPLc","QUBTc","RBLXc","RDDTc","SOUNc","TTWOc","WENc",
   "AALc","ACHRc","ADIc","AFRMc","AIc","ALABc","AMATc","AMGNc","AMKRc","ANFc","APLDc","AURc","AXONc","BALLc","BAc","BIIBc","BOOTc","BROSc","CAVAc","CEGc","CELHc","CHWYc","CIENc","CLFc","CLOVc","CMCSAc","COHRc","COMPc","COPc","CORZc","CROXc","CVNAc","DASHc","DDOGc","DELLc","DNUTc","EATc","ELFc","EMRc","ENPHc","FIGRc","FIGc","FIZZc","FLNCc","FLYc","FSLRc","FUNc","Fc","GAPc","GEc","GILDc","GLWc","GLXYc","HOGc","HPEc","HPQc","HYMCc","IBRXc","INFQc","INTUc","IONQc","ISRGc","ITc","KLACc","KODKc","KRMNc","LUNRc","LUVc","LYFTc","MDBc","MNSTc","NDSNc","NEMc","NTLAc","NVTSc","OKLOc","OKTAc","ONc","OUSTc","PATHc","PLNTc","PLUGc","PLc","PRc","PUMPc","PURRc","PZZAc","QBTSc","QNTc","QSc","QXOc","RDWc","REGNc","RGTIc","RKTc","ROKc","RTXc","RUMc","RUNc","RXRXc","SBETc","SBUXc","SGc","SMCIc","SMPLc","SMRc","SNAPc","SRPTc","STZc","SWBIc","TAPc","TEAMc","TEMc","TERc","TGTc","TKRc","TTDc","UAAc","ULTAc","UPSTc","Uc","VKTXc","VOYGc","VRTXc","WOLFc","WOOFc","Wc","YETIc","YUMc","ZBRAc","ZSc"
 ] as const;
