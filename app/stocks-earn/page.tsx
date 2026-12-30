@@ -17,6 +17,7 @@ import {
   prepareSupply,
   prepareWithdraw,
   prepareBorrow,
+  prepareSetUsingAsCollateral,
   aaveHubAbi,
   aaveSpokeAbi,
   aaveOracleAbi,
@@ -298,14 +299,19 @@ export default function StocksEarnPage() {
       setTxStatus("Approval submitted. Confirm in wallet, then supply will proceed.");
 
       await writeContractAsync(prepareSupply(reserveId, amount, address));
-      setTxStatus(`Supply of ${supplyAmount} ${supplyIntent} submitted. Confirm in your wallet. Positions will update shortly.`);
-      // Refresh positions and account data after submission
+      setTxStatus(`Supply submitted. Enabling as collateral…`);
+
+      // Aave V4 does not auto-enable collateral on supply; must call setUsingAsCollateral
+      await writeContractAsync(prepareSetUsingAsCollateral(reserveId, true, address));
+      setTxStatus(`Supply of ${supplyAmount} ${supplyIntent} complete and enabled as collateral. Positions will update shortly.`);
+
+      // Refresh positions and account data after confirmation
       setTimeout(() => {
         suppliedReads.refetch?.();
         assetIdReads.refetch?.();
         reserveIdReads.refetch?.();
         refetchAccountData();
-      }, 3000);
+      }, 4000);
 
       if (selectedAsset?.navPrice) {
         const usd = amountNum * selectedAsset.navPrice;
@@ -473,7 +479,22 @@ export default function StocksEarnPage() {
             ) : loading || !catalog.length ? (
               <p className="text-sm text-muted">Loading market catalog…</p>
             ) : !selectedAsset ? (
-              <EmptyState icon={ArrowDownToLine} title="Select an asset" description="Choose a stock from the Overview tab to supply." />
+              <div className="space-y-3">
+                <p className="text-sm text-muted">Choose a stock to supply as collateral:</p>
+                <div className="grid gap-2 sm:grid-cols-2">
+                  {catalog.filter(a => a.symbol !== "USDC").map(asset => (
+                    <button
+                      key={asset.symbol}
+                      type="button"
+                      onClick={() => { setSupplyIntent(asset.symbol); setSupplyAmount(""); }}
+                      className="rounded-lg border border-white/10 bg-white/5 p-3 text-left text-sm hover:bg-white/10"
+                    >
+                      <span className="font-medium text-white">{asset.symbol}</span>
+                      <span className="block text-xs text-muted">{asset.name}</span>
+                    </button>
+                  ))}
+                </div>
+              </div>
             ) : (
               <div className="space-y-4">
                 <div className="rounded-lg border border-white/10 bg-white/5 p-3 text-sm">
@@ -531,6 +552,28 @@ export default function StocksEarnPage() {
                     <span>Estimated available USDC</span>
                     <span className="font-medium text-white">{Number(maxBorrowAmount).toLocaleString(undefined, { maximumFractionDigits: 2 })} USDC</span>
                   </p>
+                  {positions.length > 0 && activeCollateralCount === 0 && (
+                    <div className="mt-3 rounded-lg border border-amber-500/30 bg-amber-500/10 p-2 text-xs text-amber-200">
+                      You have supplied stocks but they are not yet enabled as collateral.
+                      <button
+                        type="button"
+                        onClick={async () => {
+                          if (!address || !positions[0]) return;
+                          setTxStatus("Enabling collateral…");
+                          try {
+                            await writeContractAsync(prepareSetUsingAsCollateral(positions[0].reserveId, true, address));
+                            setTxStatus("Collateral enabled. Refreshing…");
+                            setTimeout(() => { refetchAccountData(); suppliedReads.refetch?.(); }, 3000);
+                          } catch {
+                            setTxStatus("Failed to enable collateral.");
+                          }
+                        }}
+                        className="mt-1 block rounded bg-amber-500/20 px-2 py-1 text-amber-100 hover:bg-amber-500/30"
+                      >
+                        Enable first position as collateral
+                      </button>
+                    </div>
+                  )}
                 </div>
                 <label className="block text-sm text-muted">
                   Amount of USDC to borrow

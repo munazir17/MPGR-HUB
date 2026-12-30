@@ -79,21 +79,23 @@ export function StocksEarnMarkets({
               {personalPositions.map((position) => (
                 <div key={position.symbol} className="rounded-lg border border-white/10 bg-white/5 p-3">
                   <p className="text-sm font-semibold text-white">{position.symbol}</p>
-                  <p className="mt-1 text-lg font-semibold tabular-nums text-white">
-                    {Number(position.amount).toLocaleString(undefined, { maximumFractionDigits: 6 })} {position.symbol}
-                  </p>
+                  <div className="mt-1 flex items-center justify-between gap-2">
+                    <p className="text-lg font-semibold tabular-nums text-white">
+                      {Number(position.amount).toLocaleString(undefined, { maximumFractionDigits: 6 })} {position.symbol}
+                    </p>
+                    {onWithdraw && (
+                      <button
+                        type="button"
+                        onClick={() => onWithdraw(position.symbol)}
+                        className="flex items-center gap-1 rounded-md border border-white/15 px-2 py-0.5 text-[11px] font-medium text-primary hover:bg-white/10"
+                      >
+                        <ArrowUpFromLine className="h-3 w-3" /> Withdraw
+                      </button>
+                    )}
+                  </div>
                   <p className="text-xs text-muted">
                     {position.valueUsd === null ? "USD value unavailable" : `≈ ${position.valueUsd.toLocaleString(undefined, { maximumFractionDigits: 2 })}`}
                   </p>
-                  {onWithdraw && (
-                    <button
-                      type="button"
-                      onClick={() => onWithdraw(position.symbol)}
-                      className="mt-3 flex w-full items-center justify-center gap-1.5 rounded-lg border border-white/10 py-1.5 text-xs font-medium text-primary hover:bg-white/5"
-                    >
-                      <ArrowUpFromLine className="h-3.5 w-3.5" /> Withdraw
-                    </button>
-                  )}
                 </div>
               ))}
             </div>
@@ -205,24 +207,14 @@ export function StocksEarnMarkets({
                     <ArrowDownToLine className="h-3.5 w-3.5" /> Supply
                   </Link>
                 )}
-                {hasPosition && onWithdraw ? (
-                  <button
-                    type="button"
-                    onClick={() => onWithdraw(asset.symbol)}
-                    className="flex flex-1 items-center justify-center gap-1.5 rounded-lg border border-white/10 py-2 text-xs font-medium text-primary hover:bg-white/5"
-                  >
-                    <ArrowUpFromLine className="h-3.5 w-3.5" /> Withdraw
-                  </button>
-                ) : (
-                  <button
-                    type="button"
-                    disabled
-                    className="flex flex-1 cursor-not-allowed items-center justify-center gap-1.5 rounded-lg bg-white/5 py-2 text-xs text-muted/60"
-                    title="Stocks are collateral-only. Borrow USDC from the Borrow tab."
-                  >
-                    <Banknote className="h-3.5 w-3.5" /> Borrow
-                  </button>
-                )}
+                <button
+                  type="button"
+                  disabled
+                  className="flex flex-1 cursor-not-allowed items-center justify-center gap-1.5 rounded-lg bg-white/5 py-2 text-xs text-muted/60"
+                  title="Stocks are collateral-only. Borrow USDC from the Borrow tab after enabling collateral."
+                >
+                  <Banknote className="h-3.5 w-3.5" /> Borrow
+                </button>
               </div>
             </GlassCard>
           );
