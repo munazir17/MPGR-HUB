@@ -224,7 +224,7 @@ function SwapPanel({ authenticated, signIn, onConnect, onReview, balanceRevision
     {panel("receive")}
     {notice && <p role="status" className="px-1 text-xs leading-relaxed text-zinc-400">{notice}</p>}
     {fresh && proposal && <div className="space-y-2 px-1 text-xs"><div className="flex flex-wrap justify-between gap-2"><span className="text-zinc-300">{rate}</span>
-      <span className="text-zinc-400">Impact: {proposal.priceImpactBps == null ? "unavailable" : `${(proposal.priceImpactBps / 100).toFixed(2)}%`}</span></div>
+      <span className="text-zinc-400">Impact: {proposal.priceImpactBps == null ? "unavailable (no trusted reference price for this pair)" : `${(proposal.priceImpactBps / 100).toFixed(2)}%`}</span></div>
       {/[23]-hop/.test(proposal.providerLabel) && <p className="text-zinc-400">Routed through a liquid pool. The 0.25% Trading Fee is still taken in this swap.</p>}
       {proposal.provider === "public-router" && <p className="text-zinc-300">This route cannot collect the 0.25% Trading Fee, so it is not available.</p>}
       {proposal.needsPermit2Approval && <p className="text-zinc-400">Token approval may be required for this pay amount. Approval is not a swap.</p>}
@@ -236,7 +236,7 @@ function SwapPanel({ authenticated, signIn, onConnect, onReview, balanceRevision
       {riskWarnings.map(w => <p key={w.code} data-testid="swap-risk-warning" className="text-xs leading-relaxed text-amber-200">{w.message}</p>)}
       <p className="text-xs leading-relaxed text-zinc-400">{RISK_DISCLAIMER}</p>
       {riskAckNeeded && <label className="flex items-start gap-2 text-xs text-zinc-200">
-        <input data-testid="swap-risk-ack" type="checkbox" checked={riskAcked} onChange={e => setRiskAcked(e.target.checked)} className="mt-0.5 h-4 w-4 accent-amber-300" />
+        <input data-testid="swap-risk-ack" type="checkbox" checked={riskAcked} onChange={e => setRiskAcked(e.target.checked)} className="mt-0.5 h-4 w-4 rounded border-white/20" />
         I understand these risks and still want to continue.
       </label>}
     </div>}

@@ -253,9 +253,13 @@ export function useSwapExecution(onBalanceChange: () => void, signIn: (options?:
     } finally { setChecking(false); if (readFailed) setHistoryError("Some transaction receipts could not be refreshed. Status remains pending or previously verified; do not infer failure or resubmit."); }
   }, [activities, checking, snapshot.swapHash]);
   useEffect(() => {
-    if (!activities.some(a => a.swapStatus === "pending" || a.swapStatus === "unverified" || a.approvalStatus === "pending")) return;
+    // Poll only while something is still pending. Once a swap is unverified
+    // (verification failed or no matching event) stop the tight loop so the
+    // UI does not stay locked on "Checking receipt…".
+    const needsPoll = activities.some(a => a.swapStatus === "pending" || a.approvalStatus === "pending");
+    if (!needsPoll) return;
     const kick = setTimeout(() => { void checkHistory(); }, 400);
-    const interval = setInterval(() => { void checkHistory(); }, 2_000);
+    const interval = setInterval(() => { void checkHistory(); }, 4_000);
     return () => { clearTimeout(kick); clearInterval(interval); };
   }, [activities, checkHistory]);
   return { proposal, snapshot, proof, isBusy, open, close, confirm, retryQuote, retryAllowanceCheck, checking, sessionExpired, quoteUpdated, historyError, checkHistory,

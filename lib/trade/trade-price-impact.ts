@@ -15,9 +15,11 @@ import "server-only";
 // priceImpactBps = (mid − execution) / mid × 10 000, signed:
 //   negative → the route is worse than mid (normal: spread + depth)
 //   positive → the route is better than mid
-//   null     → either leg has no live price, so nothing is reported
+//   null     → either leg has no live trusted price, so nothing is reported
+//             (UI explains "no trusted reference price for this pair")
 //
-// Returned as null rather than a guess whenever a leg is missing/stale.
+// Returned as null rather than a guess whenever a leg is missing/stale
+// or the token is outside the allowlist.
 
 import { formatUnits } from "viem";
 
