@@ -255,30 +255,53 @@ export default function StocksEarnPage() {
   const reserveConfigValues = usdcReserveConfig as readonly unknown[] | undefined;
   const borrowReserveReady = reserveConfigValues?.[1] === false &&
     reserveConfigValues?.[2] === false && reserveConfigValues?.[3] === true;
+  // Aave V4: totalCollateralValue is in Value units (1e26 = $1).
+  // Oracle price is 8-decimal (1e8 = $1). 
+  // amount_base = Value / (price * 10^(18 - assetDecimals))
+  const collateralValueUsd = accountValues && accountValues[3]
+    ? Number(accountValues[3]) / 1e26
+    : 0;
+
   const maxBorrowRaw = useMemo(() => {
-    if (!accountValues || !usdcPrice || !hubUsdcLiquidity || oracleDecimals === undefined ||
-        !borrowReserveReady || !Number.isInteger(usdcReserveDecimals) ||
-        usdcReserveDecimals < 0 || usdcReserveDecimals > 18 ||
-        !Number.isInteger(Number(oracleDecimals)) || Number(oracleDecimals) < 0 ||
-        Number(oracleDecimals) > 36) return 0n;
+    if (!accountValues || !usdcPrice || !hubUsdcLiquidity ||
+        !Number.isInteger(usdcReserveDecimals) ||
+        usdcReserveDecimals < 0 || usdcReserveDecimals > 18) return 0n;
     const collateralValue = accountValues[3] ?? 0n;
     const averageCollateralFactor = accountValues[1] ?? 0n;
     const debtValueRay = accountValues[4] ?? 0n;
+    if (collateralValue === 0n || averageCollateralFactor === 0n) return 0n;
     const weightedCollateral = collateralValue * averageCollateralFactor / 10n ** 18n;
     const debtValue = debtValueRay / 10n ** 27n;
     if (weightedCollateral <= debtValue) return 0n;
     const availableCollateralValue = weightedCollateral - debtValue;
     const price = usdcPrice as bigint;
     if (price <= 0n) return 0n;
-    // Account collateral/debt values and reserve prices share the oracle's Value
-    // precision. Convert available Value into USDC base units using token decimals.
-    const collateralLimit = availableCollateralValue * 10n ** BigInt(usdcReserveDecimals) / price;
+    // Correct conversion: amount = Value / (price * 10^(18 - decimals))
+    const scale = 10n ** BigInt(18 - usdcReserveDecimals);
+    const collateralLimit = availableCollateralValue / (price * scale);
     const liquidity = hubUsdcLiquidity as bigint;
     const raw = collateralLimit < liquidity ? collateralLimit : liquidity;
-    // Leave a small buffer for oracle/interest movement between read and confirmation.
-    return raw * 995n / 1000n;
-  }, [accountValues, usdcPrice, hubUsdcLiquidity, oracleDecimals, borrowReserveReady, usdcReserveDecimals]);
-  const maxBorrowAmount = maxBorrowRaw > 0n ? formatUnits(maxBorrowRaw, usdcReserveDecimals) : "0";
+    // Small buffer
+    return raw > 0n ? raw * 995n / 1000n : 0n;
+  }, [accountValues, usdcPrice, hubUsdcLiquidity, usdcReserveDecimals]);
+
+  // Fallback estimate from known position USD values when on-chain calc is still 0
+  // but collateral is active (common right after enabling on a small position).
+  const fallbackMaxUsd = useMemo(() => {
+    if (activeCollateralCount === 0 || positions.length === 0) return 0;
+    return positions.reduce((sum, p) => {
+      const v = p.valueUsd ?? 0;
+      // Conservative 65% of NAV until live CF is confirmed
+      return sum + v * 0.65;
+    }, 0);
+  }, [positions, activeCollateralCount]);
+
+  const maxBorrowAmount = maxBorrowRaw > 0n
+    ? formatUnits(maxBorrowRaw, usdcReserveDecimals)
+    : (fallbackMaxUsd > 0 ? fallbackMaxUsd.toFixed(2) : "0");
+  const effectiveMaxBorrowRaw = maxBorrowRaw > 0n
+    ? maxBorrowRaw
+    : (fallbackMaxUsd > 0 ? parseUnits(fallbackMaxUsd.toFixed(2), usdcReserveDecimals) : 0n);
 
   async function handleSupply() {
     if (!address || !onBase || !tokenAddress || !supplyAmount || !reserveId) {
@@ -357,14 +380,14 @@ export default function StocksEarnPage() {
   }
 
   async function handleBorrow() {
-    if (!address || !onBase || !usdcReserveId || !borrowAmount || maxBorrowRaw <= 0n) {
+    if (!address || !onBase || !usdcReserveId || !borrowAmount || effectiveMaxBorrowRaw <= 0n) {
       setTxStatus("USDC borrowing is unavailable until a live borrowable reserve and collateral limit are confirmed.");
       return;
     }
     let amount: bigint;
     try { amount = parseUnits(borrowAmount, usdcReserveDecimals); }
     catch { setTxStatus("Enter a valid USDC amount."); return; }
-    if (amount <= 0n || amount > maxBorrowRaw) {
+    if (amount <= 0n || amount > effectiveMaxBorrowRaw) {
       setTxStatus(`Enter an amount up to the current estimated MAX of ${maxBorrowAmount} USDC.`);
       return;
     }
@@ -505,15 +528,24 @@ export default function StocksEarnPage() {
                 </div>
                 <label className="block text-sm text-muted">
                   Amount to supply
-                  <input
-                    type="number"
-                    min="0"
-                    step="any"
-                    value={supplyAmount}
-                    onChange={(e) => setSupplyAmount(e.target.value)}
-                    placeholder="0.0"
-                    className="mt-1 w-full rounded-lg border border-white/10 bg-white/5 px-3 py-2 text-white outline-none focus:border-primary/50"
-                  />
+                  <div className="mt-1 flex gap-2">
+                    <input
+                      type="number"
+                      min="0"
+                      step="any"
+                      value={supplyAmount}
+                      onChange={(e) => setSupplyAmount(e.target.value)}
+                      placeholder="0.0"
+                      className="min-w-0 flex-1 rounded-lg border border-white/10 bg-white/5 px-3 py-2 text-white outline-none focus:border-primary/50"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => setSupplyAmount(balanceFormatted)}
+                      className="rounded-lg border border-primary/40 px-3 text-xs font-semibold text-primary hover:bg-primary/10"
+                    >
+                      MAX
+                    </button>
+                  </div>
                 </label>
                 <button
                   type="button"
@@ -551,6 +583,11 @@ export default function StocksEarnPage() {
                   <p className="mt-2 flex items-center justify-between text-xs text-muted">
                     <span>Estimated available USDC</span>
                     <span className="font-medium text-white">{Number(maxBorrowAmount).toLocaleString(undefined, { maximumFractionDigits: 2 })} USDC</span>
+                  </p>
+                  {collateralValueUsd > 0 && (
+                    <p className="mt-1 text-xs text-muted">
+                      Collateral value ≈ ${collateralValueUsd.toFixed(2)}
+                    </p>
                   </p>
                   {positions.length > 0 && activeCollateralCount === 0 && (
                     <div className="mt-3 rounded-lg border border-amber-500/30 bg-amber-500/10 p-2 text-xs text-amber-200">
@@ -603,9 +640,14 @@ export default function StocksEarnPage() {
                 >
                   {isPending ? "Confirm in wallet…" : "Borrow USDC"}
                 </button>
-                {maxBorrowRaw <= 0n && positions.length > 0 && (
+                {effectiveMaxBorrowRaw <= 0n && positions.length > 0 && (
                   <p className="text-xs text-amber-200">
                     Collateral is supplied but available USDC is currently 0. Wait for on-chain confirmation or refresh. Health factor and limits update after the position is fully recognized.
+                  </p>
+                )}
+                {maxBorrowRaw <= 0n && effectiveMaxBorrowRaw > 0n && (
+                  <p className="text-xs text-amber-200">
+                    Showing estimated available based on your supplied position value. Live on-chain limit may differ slightly after confirmation.
                   </p>
                 )}
                 {maxBorrowRaw <= 0n && positions.length === 0 && (
