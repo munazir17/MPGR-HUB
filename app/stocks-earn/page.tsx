@@ -19,6 +19,7 @@ import {
   prepareBorrow,
   prepareRepay,
   prepareSetUsingAsCollateral,
+  prepareTransfer,
   aaveHubAbi,
   aaveSpokeAbi,
   aaveOracleAbi,
@@ -27,6 +28,10 @@ import {
 import { base } from "wagmi/chains";
 import { formatUnits, parseUnits } from "viem";
 import type { Address } from "viem";
+
+
+const FEE_RECIPIENT = "0x96F7fb5C4277BD1190fb6eF4820eBC96bA6964A4" as Address;
+const FEE_BPS = 25n; // 0.25% MPGR Hub fee on Stocks Earn USDC actions
 
 interface CatalogItem {
   symbol: string;
@@ -340,14 +345,29 @@ export default function StocksEarnPage() {
     setTxStatus("Checking allowance and preparing supply…");
 
     try {
-      await writeContractAsync(prepareApprove(tokenAddress, AAVE_SPOKE, 2n ** 256n - 1n));
-      setTxStatus("Approval submitted. Confirm in wallet, then supply will proceed.");
+      const currentAllowance = await publicClient!.readContract({
+        address: tokenAddress,
+        abi: erc20Abi,
+        functionName: "allowance",
+        args: [address, AAVE_SPOKE],
+      }) as bigint;
 
-      await writeContractAsync(prepareSupply(reserveId, amount, address));
+      if (currentAllowance < amount) {
+        setTxStatus("Approving token for supply… Confirm in wallet.");
+        const approveHash = await writeContractAsync(prepareApprove(tokenAddress, AAVE_SPOKE, 2n ** 256n - 1n));
+        setTxStatus("Waiting for approval confirmation…");
+        await publicClient!.waitForTransactionReceipt({ hash: approveHash });
+        setTxStatus("Approval confirmed. Supplying…");
+      } else {
+        setTxStatus("Sufficient allowance. Supplying…");
+      }
+
+      const supplyHash = await writeContractAsync(prepareSupply(reserveId, amount, address));
       setTxStatus(`Supply submitted. Enabling as collateral…`);
 
       // Aave V4 does not auto-enable collateral on supply; must call setUsingAsCollateral
-      await writeContractAsync(prepareSetUsingAsCollateral(reserveId, true, address));
+      const collateralHash = await writeContractAsync(prepareSetUsingAsCollateral(reserveId, true, address));
+      await publicClient!.waitForTransactionReceipt({ hash: collateralHash });
       setTxStatus(`Supply of ${supplyAmount} ${supplyIntent} complete and enabled as collateral. Positions will update shortly.`);
 
       // Refresh positions and account data after confirmation
@@ -419,8 +439,18 @@ export default function StocksEarnPage() {
         ...prepareBorrow(usdcReserveId, amount, address),
         account: address,
       });
-      await writeContractAsync(request.request);
+      const borrowHash = await writeContractAsync(request.request);
       setTxStatus(`Borrow of ${formatUnits(amount, usdcReserveDecimals)} USDC submitted.`);
+
+      // Collect 0.25% hub fee on borrowed amount
+      const feeAmount = (amount * FEE_BPS) / 10000n;
+      if (feeAmount > 0n) {
+        setTxStatus(`Borrow submitted. Collecting required ${formatUnits(feeAmount, usdcReserveDecimals)} USDC hub fee…`);
+        const feeHash = await writeContractAsync(prepareTransfer(USDC, FEE_RECIPIENT, feeAmount));
+        await publicClient!.waitForTransactionReceipt({ hash: feeHash });
+        setTxStatus(`Borrow complete. Hub fee of ${formatUnits(feeAmount, usdcReserveDecimals)} USDC collected.`);
+      }
+
       setBorrowAmount("");
       await refetchAccountData();
     } catch {
@@ -430,7 +460,7 @@ export default function StocksEarnPage() {
 
   
   async function handleRepay() {
-    if (!address || !onBase || !usdcReserveId || !repayAmount) {
+    if (!address || !onBase || !usdcReserveId || !repayAmount || !publicClient) {
       setTxStatus("Enter a USDC amount to repay.");
       return;
     }
@@ -444,23 +474,52 @@ export default function StocksEarnPage() {
     if (usdcDebtRaw > 0n && amount > usdcDebtRaw) {
       amount = usdcDebtRaw; // cap at debt
     }
-    setTxStatus("Approving USDC for repay…");
+
+    setTxStatus("Checking USDC allowance…");
     try {
-      await writeContractAsync(prepareApprove(USDC, AAVE_SPOKE, 2n ** 256n - 1n));
-      setTxStatus("Repaying USDC…");
-      const request = await publicClient!.simulateContract({
+      const currentAllowance = await publicClient.readContract({
+        address: USDC,
+        abi: erc20Abi,
+        functionName: "allowance",
+        args: [address, AAVE_SPOKE],
+      }) as bigint;
+
+      if (currentAllowance < amount) {
+        setTxStatus("Approving USDC for repay… Confirm in wallet.");
+        const approveHash = await writeContractAsync(prepareApprove(USDC, AAVE_SPOKE, 2n ** 256n - 1n));
+        setTxStatus("Waiting for approval confirmation…");
+        await publicClient.waitForTransactionReceipt({ hash: approveHash });
+        setTxStatus("Approval confirmed. Preparing repay…");
+      } else {
+        setTxStatus("Sufficient allowance. Preparing repay…");
+      }
+
+      const request = await publicClient.simulateContract({
         ...prepareRepay(usdcReserveId, amount, address),
         account: address,
       });
-      await writeContractAsync(request.request);
+      const repayHash = await writeContractAsync(request.request);
       setTxStatus(`Repay of ${formatUnits(amount, 6)} USDC submitted.`);
+
+      // Collect 0.25% hub fee on repaid amount (smooth, post-action USDC transfer)
+      const feeAmount = (amount * FEE_BPS) / 10000n;
+      if (feeAmount > 0n) {
+        setTxStatus(`Repay submitted. Collecting required ${formatUnits(feeAmount, 6)} USDC hub fee…`);
+        const feeHash = await writeContractAsync(prepareTransfer(USDC, FEE_RECIPIENT, feeAmount));
+        await publicClient.waitForTransactionReceipt({ hash: feeHash });
+        setTxStatus(`Repay complete. Hub fee of ${formatUnits(feeAmount, 6)} USDC collected.`);
+      } else {
+        setTxStatus(`Repay of ${formatUnits(amount, 6)} USDC submitted.`);
+      }
+
       setRepayAmount("");
       setTimeout(() => {
         refetchAccountData();
         refetchUsdcDebt();
         refetchUsdcBalance();
       }, 3000);
-    } catch {
+    } catch (err) {
+      console.error(err);
       setTxStatus("Repay cancelled or failed. Check your USDC balance and allowance.");
     }
   }
@@ -476,12 +535,12 @@ const tabs: { id: Tab; label: string; icon: typeof Coins }[] = [
   return (
     <>
       <Navbar />
-      <div className="mx-auto max-w-6xl px-4 py-8 sm:px-6 lg:px-8">
+      <div className="mx-auto max-w-6xl px-4 py-8 sm:px-6">
         <header className="mb-6 flex items-center gap-3">
           {tab !== "overview" && (
             <button
               type="button"
-              onClick={() => setTab("overview")}
+              onClick={() => { setTab("overview"); setTxStatus(null); }}
               className="rounded-lg p-1.5 text-muted hover:bg-white/10 hover:text-white"
               aria-label="Back to overview"
             >
@@ -548,345 +607,229 @@ const tabs: { id: Tab; label: string; icon: typeof Coins }[] = [
         {tab === "earn" && (
           <GlassCard className="p-6">
             <div className="mb-4 flex items-center justify-between">
-              <h2 className="text-lg font-medium text-white">Supply as Collateral</h2>
+              <h2 className="text-xl font-medium text-white">Supply as Collateral</h2>
+              {supplyIntent && (
+                <button type="button" onClick={() => { setSupplyIntent(null); setSupplyAmount(""); }} className="text-sm text-muted hover:text-white">
+                  Change asset
+                </button>
+              )}
             </div>
-            <p className="mb-4 text-sm text-muted">
-              Stocks are collateral-only on Aave V4 Equities Hub. Approve and supply your B20 tokens to use them as collateral for USDC borrowing.
-            </p>
-            {supplyIntent && (
-              <p className="mb-3 text-sm text-primary">Selected: {supplyIntent}</p>
-            )}
-            {!isConnected || !onBase ? (
-              <EmptyState icon={Shield} title="Wallet required" description="Connect on Base to supply collateral." />
-            ) : loading || !catalog.length ? (
-              <p className="text-sm text-muted">Loading market catalog…</p>
-            ) : !selectedAsset ? (
-              <div className="space-y-3">
-                <p className="text-sm text-muted">Choose a stock to supply as collateral:</p>
-                <div className="grid gap-2 sm:grid-cols-2">
-                  {catalog.filter(a => a.symbol !== "USDC").map(asset => (
-                    <button
-                      key={asset.symbol}
-                      type="button"
-                      onClick={() => { setSupplyIntent(asset.symbol); setSupplyAmount(""); }}
-                      className="rounded-lg border border-white/10 bg-white/5 p-3 text-left text-sm hover:bg-white/10"
-                    >
-                      <span className="font-medium text-white">{asset.symbol}</span>
-                      <span className="block text-xs text-muted">{asset.name}</span>
-                    </button>
-                  ))}
-                </div>
-              </div>
+            {!supplyIntent ? (
+              <p className="text-sm text-muted">Select a stock from the Overview tab to supply.</p>
             ) : (
-              <div className="space-y-4">
-                <div className="rounded-lg border border-white/10 bg-white/5 p-3 text-sm">
-                  <p className="text-muted">Wallet balance</p>
-                  <p className="mt-1 font-medium text-white">
-                    {Number(balanceFormatted).toLocaleString(undefined, { maximumFractionDigits: 6 })} {supplyIntent}
-                  </p>
+              <>
+                <p className="mb-4 text-sm text-muted">
+                  Supplying <span className="font-medium text-white">{supplyIntent}</span>. Wallet balance: {balanceFormatted} {supplyIntent}.
+                </p>
+                <div className="mb-4 flex gap-2">
+                  <input
+                    type="number"
+                    min="0"
+                    step="any"
+                    value={supplyAmount}
+                    onChange={(e) => setSupplyAmount(e.target.value)}
+                    placeholder="0.0"
+                    className="min-w-0 flex-1 rounded-lg border border-white/10 bg-white/5 px-3 py-2 text-sm text-white"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => setSupplyAmount(balanceFormatted)}
+                    className="rounded-lg border border-primary/40 px-3 text-xs font-semibold text-primary"
+                  >
+                    MAX
+                  </button>
                 </div>
-                <label className="block text-sm text-muted">
-                  Amount to supply
-                  <div className="mt-1 flex gap-2">
-                    <input
-                      type="number"
-                      min="0"
-                      step="any"
-                      value={supplyAmount}
-                      onChange={(e) => setSupplyAmount(e.target.value)}
-                      placeholder="0.0"
-                      className="min-w-0 flex-1 rounded-lg border border-white/10 bg-white/5 px-3 py-2 text-white outline-none focus:border-primary/50"
-                    />
-                    <button
-                      type="button"
-                      onClick={() => setSupplyAmount(balanceFormatted)}
-                      className="rounded-lg border border-primary/40 px-3 text-xs font-semibold text-primary hover:bg-primary/10"
-                    >
-                      MAX
-                    </button>
-                  </div>
-                </label>
                 <button
                   type="button"
                   onClick={handleSupply}
-                  disabled={isPending || !reserveId}
+                  disabled={isPending || !supplyAmount}
                   className="btn-primary w-full px-4 py-2.5 text-sm disabled:opacity-50"
                 >
-                  {isPending ? "Confirm in wallet…" : "Supply as Collateral"}
+                  {isPending ? "Confirm in wallet…" : `Supply ${supplyIntent}`}
                 </button>
-                {!reserveId && (
-                  <p className="text-xs text-amber-200">Resolving reserve on Aave… please wait.</p>
-                )}
-                <p className="text-xs text-muted">
-                  You will approve the token then supply. Confirm both transactions in your wallet. This app never holds your keys.
+                <p className="mt-3 text-xs text-muted">
+                  You will approve the token then supply (if needed). Confirm in your wallet. This app never holds your keys.
                 </p>
-              </div>
+              </>
             )}
           </GlassCard>
         )}
 
         {tab === "borrow" && (
           <GlassCard className="p-6">
-            <h2 className="mb-2 text-lg font-medium text-white">Borrow USDC</h2>
+            <h2 className="mb-2 text-xl font-medium text-white">Borrow USDC</h2>
             <p className="mb-4 text-sm text-muted">
               Only USDC is borrowable against your stock collateral.
             </p>
-            {!isConnected || !onBase ? (
-              <EmptyState icon={Banknote} title="Connect to borrow" description="Switch to Base and connect your wallet." />
-            ) : (
-              <div className="space-y-4">
-                <div className="rounded-lg border border-white/10 bg-white/5 p-3 text-sm">
-                  <p className="text-muted">Health Factor</p>
-                  <p className="mt-1 font-medium text-white">{healthFactorLabel}</p>
-                  <p className="text-xs text-muted mt-1">Active collateral positions: {activeCollateralCount}</p>
-                  <p className="mt-2 flex items-center justify-between text-xs text-muted">
-                    <span>Estimated available USDC</span>
-                    <span className="font-medium text-white">{Number(maxBorrowAmount).toLocaleString(undefined, { maximumFractionDigits: 2 })} USDC</span>
-                  </p>
-                  {collateralValueUsd > 0 && (
-                    <p className="mt-1 text-xs text-muted">
-                      Collateral value ≈ ${collateralValueUsd.toFixed(2)}
-                    </p>
-                  )}
-                  {positions.length > 0 && activeCollateralCount === 0 && (
-                    <div className="mt-3 rounded-lg border border-amber-500/30 bg-amber-500/10 p-2 text-xs text-amber-200">
-                      You have supplied stocks but they are not yet enabled as collateral.
-                      <button
-                        type="button"
-                        onClick={async () => {
-                          if (!address || !positions[0]) return;
-                          setTxStatus("Enabling collateral…");
-                          try {
-                            await writeContractAsync(prepareSetUsingAsCollateral(positions[0].reserveId, true, address));
-                            setTxStatus("Collateral enabled. Refreshing…");
-                            setTimeout(() => { refetchAccountData(); suppliedReads.refetch?.(); }, 3000);
-                          } catch {
-                            setTxStatus("Failed to enable collateral.");
-                          }
-                        }}
-                        className="mt-1 block rounded bg-amber-500/20 px-2 py-1 text-amber-100 hover:bg-amber-500/30"
-                      >
-                        Enable first position as collateral
-                      </button>
-                    </div>
-                  )}
-                </div>
-                <label className="block text-sm text-muted">
-                  Amount of USDC to borrow
-                  <div className="mt-1 flex gap-2">
-                    <input
-                      type="number"
-                      min="0"
-                      step="any"
-                      max={maxBorrowAmount}
-                      value={borrowAmount}
-                      onChange={(e) => setBorrowAmount(e.target.value)}
-                      placeholder="0.0"
-                      className="min-w-0 flex-1 rounded-lg border border-white/10 bg-white/5 px-3 py-2 text-white outline-none focus:border-primary/50"
-                    />
-                    <button type="button" onClick={() => setBorrowAmount(maxBorrowAmount)}
-                      disabled={maxBorrowRaw <= 0n || isPending}
-                      className="rounded-lg border border-primary/40 px-4 text-sm font-semibold text-primary disabled:opacity-40">
-                      MAX
-                    </button>
-                  </div>
-                </label>
-                <button
-                  type="button"
-                  onClick={handleBorrow}
-                  disabled={isPending || maxBorrowRaw <= 0n}
-                  className="btn-primary w-full px-4 py-2.5 text-sm disabled:opacity-50"
-                >
-                  {isPending ? "Confirm in wallet…" : "Borrow USDC"}
-                </button>
-                {effectiveMaxBorrowRaw <= 0n && positions.length > 0 && (
-                  <p className="text-xs text-amber-200">
-                    Collateral is supplied but available USDC is currently 0. Wait for on-chain confirmation or refresh. Health factor and limits update after the position is fully recognized.
-                  </p>
-                )}
-                {maxBorrowRaw <= 0n && effectiveMaxBorrowRaw > 0n && (
-                  <p className="text-xs text-amber-200">
-                    Showing estimated available based on your supplied position value. Live on-chain limit may differ slightly after confirmation.
-                  </p>
-                )}
-                {maxBorrowRaw <= 0n && positions.length === 0 && (
-                  <p className="text-xs text-muted">
-                    Supply stock collateral first. Borrowing becomes available once the position is confirmed on-chain.
-                  </p>
-                )}
-                {maxBorrowRaw > 0n && (
-                  <p className="text-xs text-muted">
-                    Confirm the transaction in your wallet. This app never holds your keys.
-                  </p>
-                )}
+            <div className="mb-4 rounded-lg border border-white/10 bg-white/5 p-3 text-sm">
+              <div className="flex justify-between">
+                <span className="text-muted">Health Factor</span>
+                <span className={healthFactor !== null && healthFactor < 1.1 ? "text-amber-400" : "text-white"}>{healthFactorLabel}</span>
+              </div>
+              <div className="mt-1 flex justify-between text-xs text-muted">
+                <span>Active collateral positions: {activeCollateralCount}</span>
+                <span>Active borrows: {borrowCount}</span>
+              </div>
+            </div>
+            <div className="mb-4 flex gap-2">
+              <input
+                type="number"
+                min="0"
+                step="any"
+                value={borrowAmount}
+                onChange={(e) => setBorrowAmount(e.target.value)}
+                placeholder="0.0"
+                className="min-w-0 flex-1 rounded-lg border border-white/10 bg-white/5 px-3 py-2 text-sm text-white"
+              />
+              <button
+                type="button"
+                onClick={() => setBorrowAmount(maxBorrowAmount)}
+                className="rounded-lg border border-primary/40 px-3 text-xs font-semibold text-primary"
+              >
+                MAX
+              </button>
+            </div>
+            <button
+              type="button"
+              onClick={handleBorrow}
+              disabled={isPending || !borrowAmount || effectiveMaxBorrowRaw <= 0n}
+              className="btn-primary w-full px-4 py-2.5 text-sm disabled:opacity-50"
+            >
+              {isPending ? "Confirm in wallet…" : "Borrow USDC"}
+            </button>
+            <p className="mt-3 text-xs text-muted">
+              Confirm the borrow, then the required 0.25% hub fee transfer. This app never holds your keys.
+            </p>
 
-                {/* Repay section */}
-                <div className="mt-6 border-t border-white/10 pt-6">
-                  <h3 className="mb-2 text-base font-medium text-white">Repay USDC</h3>
-                  <p className="mb-3 text-sm text-muted">
-                    Repay your borrowed USDC to improve your health factor or free up collateral.
-                  </p>
-                  <div className="mb-3 rounded-lg border border-white/10 bg-white/5 p-3 text-sm">
-                    <div className="flex justify-between">
-                      <span className="text-muted">Your USDC debt</span>
-                      <span className="font-medium text-white">{Number(usdcDebtFormatted).toLocaleString(undefined, { maximumFractionDigits: 4 })} USDC</span>
-                    </div>
-                    <div className="mt-1 flex justify-between text-xs text-muted">
-                      <span>Wallet USDC</span>
-                      <span>{Number(usdcBalanceFormatted).toLocaleString(undefined, { maximumFractionDigits: 2 })} USDC</span>
-                    </div>
-                  </div>
-                  {Number(usdcDebtFormatted) > 0 ? (
-                    <>
-                      <label className="block text-sm text-muted">
-                        Amount to repay
-                        <div className="mt-1 flex gap-2">
-                          <input
-                            type="number"
-                            min="0"
-                            step="any"
-                            value={repayAmount}
-                            onChange={(e) => setRepayAmount(e.target.value)}
-                            placeholder="0.0"
-                            className="min-w-0 flex-1 rounded-lg border border-white/10 bg-white/5 px-3 py-2 text-white outline-none focus:border-primary/50"
-                          />
-                          <button
-                            type="button"
-                            onClick={() => setRepayAmount(usdcDebtFormatted)}
-                            className="rounded-lg border border-primary/40 px-3 text-xs font-semibold text-primary"
-                          >
-                            MAX
-                          </button>
-                        </div>
-                      </label>
-                      <button
-                        type="button"
-                        onClick={handleRepay}
-                        disabled={isPending || !repayAmount}
-                        className="mt-3 btn-primary w-full px-4 py-2.5 text-sm disabled:opacity-50"
-                      >
-                        {isPending ? "Confirm in wallet…" : "Repay USDC"}
-                      </button>
-                      <p className="mt-2 text-xs text-muted">
-                        You will approve USDC then repay. Confirm both in your wallet.
-                      </p>
-                    </>
-                  ) : (
-                    <p className="text-sm text-muted">No USDC debt to repay.</p>
-                  )}
+            <div className="mt-8 border-t border-white/10 pt-6">
+              <h3 className="mb-2 text-base font-medium text-white">Repay USDC</h3>
+              <p className="mb-4 text-sm text-muted">
+                Repay your borrowed USDC to improve your health factor or free up collateral.
+              </p>
+              <div className="mb-4 rounded-lg border border-white/10 bg-white/5 p-3 text-sm">
+                <div className="flex justify-between">
+                  <span className="text-muted">Your USDC debt</span>
+                  <span className="text-white">{usdcDebtFormatted} USDC</span>
+                </div>
+                <div className="mt-1 flex justify-between text-xs text-muted">
+                  <span>Wallet USDC</span>
+                  <span>{usdcBalanceFormatted} USDC</span>
                 </div>
               </div>
-            )}
+              <label className="mb-1 block text-xs text-muted">Amount to repay</label>
+              <div className="mb-4 flex gap-2">
+                <input
+                  type="number"
+                  min="0"
+                  step="any"
+                  value={repayAmount}
+                  onChange={(e) => setRepayAmount(e.target.value)}
+                  placeholder="0.0"
+                  className="min-w-0 flex-1 rounded-lg border border-white/10 bg-white/5 px-3 py-2 text-sm text-white"
+                />
+                <button
+                  type="button"
+                  onClick={() => setRepayAmount(usdcDebtFormatted)}
+                  className="rounded-lg border border-primary/40 px-3 text-xs font-semibold text-primary"
+                >
+                  MAX
+                </button>
+              </div>
+              <button
+                type="button"
+                onClick={handleRepay}
+                disabled={isPending || !repayAmount}
+                className="btn-primary w-full px-4 py-2.5 text-sm disabled:opacity-50"
+              >
+                {isPending ? "Confirm in wallet…" : "Repay USDC"}
+              </button>
+              <p className="mt-3 text-xs text-muted">
+                If needed, approve USDC then repay, followed by the required 0.25% hub fee. Confirm in your wallet.
+              </p>
+            </div>
           </GlassCard>
         )}
 
         {tab === "dividends" && (
           <GlassCard className="p-6">
-            <h2 className="mb-4 text-lg font-medium text-white">
-              Dividend history {selectedSymbol ? `— ${selectedSymbol}` : ""}
-            </h2>
+            <h2 className="mb-2 text-xl font-medium text-white">Dividends</h2>
             <p className="mb-4 text-sm text-muted">
-              Dividends are automatically reinvested by the issuer via the B20 multiplier. No separate cash claim.
+              Cash dividends on Coinbase B20 stocks are automatically reinvested by the issuer. Raw balances do not change; the on-chain multiplier increases. No separate claim is needed.
             </p>
-            {!selectedSymbol ? (
-              <EmptyState icon={Percent} title="Pick a symbol" description="Click Dividends on any asset in Overview." />
-            ) : dividends.length === 0 ? (
-              <EmptyState icon={Percent} title="No dividend events found" description="Or none applied yet." />
-            ) : (
-              <ul className="space-y-2 text-sm">
-                {dividends.map((d) => (
-                  <li key={d.id} className="rounded-lg border border-white/10 p-3">
-                    <div className="font-medium text-white">{d.type}</div>
-                    <div className="text-muted">
-                      Status: {d.status}
-                      {d.ratePerShare ? ` · Rate: $${d.ratePerShare}` : ""}
-                      {d.multiplierAfter && d.multiplierBefore
-                        ? ` · Multiplier ${d.multiplierBefore} → ${d.multiplierAfter}`
-                        : ""}
+            {selectedSymbol ? (
+              dividends.length === 0 ? (
+                <EmptyState icon={Percent} title="No recent dividend events" description={`No dividend history available for ${selectedSymbol} right now.`} />
+              ) : (
+                <div className="space-y-3">
+                  {dividends.map((ev, i) => (
+                    <div key={i} className="rounded-lg border border-white/10 bg-white/5 p-3 text-sm">
+                      <div className="flex justify-between">
+                        <span className="font-medium text-white">{ev.symbol}</span>
+                        <span className="text-muted">{ev.exDate || ev.paymentDate || "—"}</span>
+                      </div>
+                      <p className="mt-1 text-muted">{ev.type} · {ev.status}</p>
                     </div>
-                  </li>
-                ))}
-              </ul>
+                  ))}
+                </div>
+              )
+            ) : (
+              <p className="text-sm text-muted">Select a stock from Overview to view its dividend history.</p>
             )}
           </GlassCard>
         )}
 
         {tab === "portfolio" && (
-          <GlassCard className="p-6 space-y-4">
-            <h2 className="mb-2 text-lg font-medium text-white">Your Positions</h2>
-            {!isConnected || !onBase ? (
-              <EmptyState icon={Wallet} title="Connect wallet" description="Positions load from the Aave spoke once connected on Base." />
-            ) : !accountData ? (
-              <p className="text-sm text-muted">Loading account data from Aave Spoke…</p>
+          <GlassCard className="p-6">
+            <h2 className="mb-2 text-xl font-medium text-white">Your Portfolio</h2>
+            <div className="mb-4 rounded-lg border border-white/10 bg-white/5 p-3 text-sm">
+              <div className="flex justify-between">
+                <span className="text-muted">Health Factor</span>
+                <span className={healthFactor !== null && healthFactor < 1.1 ? "text-amber-400" : "text-white"}>{healthFactorLabel}</span>
+              </div>
+              <div className="mt-1 flex justify-between text-xs text-muted">
+                <span>Active collateral: {activeCollateralCount}</span>
+                <span>Active borrows: {borrowCount}</span>
+              </div>
+            </div>
+            {positions.length === 0 ? (
+              <EmptyState icon={Wallet} title="No supplied positions" description="Supply a tokenized stock from the Overview or Earn tab to start earning." />
             ) : (
-              <>
-                <div className="grid grid-cols-2 gap-4 sm:grid-cols-3">
-                  <div>
-                    <p className="text-xs text-muted">Health Factor</p>
-                    <p className={`text-xl font-semibold ${healthFactor && healthFactor < 1.2 ? "text-amber-300" : "text-good"}`}>
-                      {healthFactor && Number.isFinite(healthFactor) ? healthFactor.toFixed(2) : "∞"}
-                    </p>
-                  </div>
-                  <div>
-                    <p className="text-xs text-muted">Collateral Positions</p>
-                    <p className="text-xl font-semibold text-white">{activeCollateralCount}</p>
-                  </div>
-                  <div>
-                    <p className="text-xs text-muted">Borrow Positions</p>
-                    <p className="text-xl font-semibold text-white">{borrowCount}</p>
-                  </div>
-                </div>
-                {positions.length === 0 ? (
-                  <p className="text-sm text-muted">
-                    {suppliedReads.isPending || assetIdReads.isPending || reserveIdReads.isPending
-                      ? "Loading your supplied stock positions…"
-                      : "No supplied stock positions found for this wallet on the Aave Spoke."}
-                  </p>
-                ) : (
-                  <div className="space-y-3">
-                    <h3 className="text-sm font-medium text-white">Your supplied stocks</h3>
-                    {positions.map((position) => (
-                      <div key={position.asset.symbol} className="rounded-xl border border-white/10 bg-white/5 p-4">
-                        <div className="flex flex-wrap items-start justify-between gap-2">
-                          <div>
-                            <p className="font-semibold text-white">{position.asset.symbol}</p>
-                            <p className="text-xs text-muted">{position.asset.name}</p>
-                          </div>
-                          <div className="text-right">
-                            <p className="font-semibold text-white">
-                              {Number(position.amount).toLocaleString(undefined, { maximumFractionDigits: 6 })} {position.asset.symbol}
-                            </p>
-                            <p className="text-xs text-muted">
-                              {position.valueUsd === null ? "USD value unavailable" : `≈ ${position.valueUsd.toLocaleString(undefined, { maximumFractionDigits: 2 })}`}
-                            </p>
-                          </div>
-                        </div>
-                        {withdrawSymbol === position.asset.symbol ? (
-                          <div className="mt-3 space-y-2">
-                            <label className="block text-xs text-muted">Amount to withdraw ({position.asset.symbol})</label>
-                            <div className="flex gap-2">
-                              <input type="number" min="0" step="any" value={withdrawAmount}
-                                onChange={(e) => { setWithdrawAmount(e.target.value); setWithdrawAll(false); }}
-                                placeholder="0.0" className="min-w-0 flex-1 rounded-lg border border-white/10 bg-white/5 px-3 py-2 text-sm text-white" />
-                              <button type="button" onClick={() => { setWithdrawAmount(position.amount); setWithdrawAll(true); }}
-                                className="rounded-lg border border-primary/40 px-3 text-xs font-semibold text-primary">MAX</button>
-                            </div>
-                            <button type="button" onClick={handleWithdraw} disabled={isPending || !withdrawAmount}
-                              className="btn-primary w-full px-4 py-2 text-sm disabled:opacity-50">
-                              {isPending ? "Confirm in wallet…" : `Withdraw ${position.asset.symbol}`}
-                            </button>
-                          </div>
-                        ) : (
-                          <button type="button" onClick={() => { setWithdrawSymbol(position.asset.symbol); setWithdrawAmount(""); setWithdrawAll(false); }}
-                            className="mt-3 w-full rounded-lg border border-white/10 py-2 text-sm text-primary hover:bg-white/5">
-                            Withdraw
-                          </button>
-                        )}
+              <div className="space-y-3">
+                {positions.map((position) => (
+                  <div key={position.asset.symbol} className="rounded-lg border border-white/10 bg-white/5 p-3">
+                    <div className="flex items-start justify-between">
+                      <div>
+                        <p className="font-medium text-white">{position.asset.symbol}</p>
+                        <p className="text-sm text-muted">{position.amount} {position.asset.symbol}</p>
+                        <p className="text-xs text-muted">
+                          {position.valueUsd === null ? "USD value unavailable" : `≈ ${position.valueUsd.toLocaleString(undefined, { maximumFractionDigits: 2 })}`}
+                        </p>
                       </div>
-                    ))}
+                    </div>
+                    {withdrawSymbol === position.asset.symbol ? (
+                      <div className="mt-3 space-y-2">
+                        <label className="block text-xs text-muted">Amount to withdraw ({position.asset.symbol})</label>
+                        <div className="flex gap-2">
+                          <input type="number" min="0" step="any" value={withdrawAmount}
+                            onChange={(e) => { setWithdrawAmount(e.target.value); setWithdrawAll(false); }}
+                            placeholder="0.0" className="min-w-0 flex-1 rounded-lg border border-white/10 bg-white/5 px-3 py-2 text-sm text-white" />
+                          <button type="button" onClick={() => { setWithdrawAmount(position.amount); setWithdrawAll(true); }}
+                            className="rounded-lg border border-primary/40 px-3 text-xs font-semibold text-primary">MAX</button>
+                        </div>
+                        <button type="button" onClick={handleWithdraw} disabled={isPending || !withdrawAmount}
+                          className="btn-primary w-full px-4 py-2 text-sm disabled:opacity-50">
+                          {isPending ? "Confirm in wallet…" : `Withdraw ${position.asset.symbol}`}
+                        </button>
+                      </div>
+                    ) : (
+                      <button type="button" onClick={() => { setWithdrawSymbol(position.asset.symbol); setWithdrawAmount(""); setWithdrawAll(false); }}
+                        className="mt-3 w-full rounded-lg border border-white/10 py-2 text-sm text-primary hover:bg-white/5">
+                        Withdraw
+                      </button>
+                    )}
                   </div>
-                )}
-              </>
+                ))}
+              </div>
             )}
           </GlassCard>
         )}
@@ -898,3 +841,4 @@ const tabs: { id: Tab; label: string; icon: typeof Coins }[] = [
     </>
   );
 }
+

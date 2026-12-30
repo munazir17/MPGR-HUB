@@ -218,6 +218,16 @@ export const erc20Abi = [
     outputs: [{ type: "bool" }],
   },
   {
+    name: "transfer",
+    type: "function",
+    stateMutability: "nonpayable",
+    inputs: [
+      { name: "to", type: "address" },
+      { name: "amount", type: "uint256" },
+    ],
+    outputs: [{ type: "bool" }],
+  },
+  {
     name: "allowance",
     type: "function",
     stateMutability: "view",
@@ -276,6 +286,15 @@ export function prepareApprove(token: Address, spender: Address, amount: bigint)
     abi: erc20Abi,
     functionName: "approve" as const,
     args: [spender, amount] as const,
+  };
+}
+
+export function prepareTransfer(token: Address, to: Address, amount: bigint) {
+  return {
+    address: token,
+    abi: erc20Abi,
+    functionName: "transfer" as const,
+    args: [to, amount] as const,
   };
 }
 
