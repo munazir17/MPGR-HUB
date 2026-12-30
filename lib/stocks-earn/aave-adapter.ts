@@ -57,6 +57,17 @@ export const aaveSpokeAbi = [
     outputs: [{ type: "uint256" }],
   },
   {
+    name: "setUsingAsCollateral",
+    type: "function",
+    stateMutability: "nonpayable",
+    inputs: [
+      { name: "reserveId", type: "uint256" },
+      { name: "usingAsCollateral", type: "bool" },
+      { name: "onBehalfOf", type: "address" },
+    ],
+    outputs: [],
+  },
+  {
     name: "getUserAccountData",
     type: "function",
     stateMutability: "view",
@@ -80,6 +91,19 @@ export const aaveSpokeAbi = [
       { name: "user", type: "address" },
     ],
     outputs: [{ type: "uint256" }],
+  },
+  {
+    name: "getUserReserveStatus",
+    type: "function",
+    stateMutability: "view",
+    inputs: [
+      { name: "reserveId", type: "uint256" },
+      { name: "user", type: "address" },
+    ],
+    outputs: [
+      { name: "enabledAsCollateral", type: "bool" },
+      { name: "borrowed", type: "bool" },
+    ],
   },
   {
     name: "getReserveCount",
@@ -228,6 +252,15 @@ export function prepareSupply(reserveId: bigint, amount: bigint, user: Address) 
     abi: aaveSpokeAbi,
     functionName: "supply" as const,
     args: [reserveId, amount, user] as const,
+  };
+}
+
+export function prepareSetUsingAsCollateral(reserveId: bigint, usingAsCollateral: boolean, user: Address) {
+  return {
+    address: AAVE_SPOKE,
+    abi: aaveSpokeAbi,
+    functionName: "setUsingAsCollateral" as const,
+    args: [reserveId, usingAsCollateral, user] as const,
   };
 }
 
