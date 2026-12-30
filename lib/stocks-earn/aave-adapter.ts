@@ -166,6 +166,16 @@ export const aaveSpokeAbi = [
     ],
     outputs: [],
   },
+  {
+    name: "getUserTotalDebt",
+    type: "function",
+    stateMutability: "view",
+    inputs: [
+      { name: "reserveId", type: "uint256" },
+      { name: "user", type: "address" },
+    ],
+    outputs: [{ type: "uint256" }],
+  },
 ] as const;
 
 export const aaveOracleAbi = [
@@ -275,5 +285,14 @@ export function prepareSetUsingAsCollateral(reserveId: bigint, usingAsCollateral
     abi: aaveSpokeAbi,
     functionName: "setUsingAsCollateral" as const,
     args: [reserveId, usingAsCollateral, user] as const,
+  };
+}
+
+export function prepareRepay(reserveId: bigint, amount: bigint, user: Address) {
+  return {
+    address: AAVE_SPOKE,
+    abi: aaveSpokeAbi,
+    functionName: "repay" as const,
+    args: [reserveId, amount, user] as const,
   };
 }
