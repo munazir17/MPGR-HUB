@@ -5,12 +5,21 @@ import "server-only";
 // Price impact for a prepared swap, computed only from prices the app
 // already trusts — never a modelled or assumed number.
 //
-// Primary reference: tape snapshot (DexScreener / Chainlink Coinbase equity
-// feed, 5–15s cache). Fallback for non-tape tokens: same DexScreener
-// highest-liquidity Base pair used by the swap USD display
-// (hooks/useTokenUsdPrice). Still returns null when no reliable reference
-// exists so the UI can explain "no trusted reference price" instead of
-// inventing a number.
+// Reference mid = the tape's USD price of the sell leg / the tape's USD
+// price of the buy leg (the same DexScreener / Chainlink Coinbase equity
+// feed values the live ticker shows, aggregated server-side with a
+// 5–15s cache, so this adds no new upstream call in practice).
+//
+// Execution price = quoted buy amount / sell amount.
+//
+// priceImpactBps = (mid − execution) / mid × 10 000, signed:
+//   negative → the route is worse than mid (normal: spread + depth)
+//   positive → the route is better than mid
+//   null     → either leg has no live trusted price, so nothing is reported
+//             (UI explains "no trusted reference price for this pair")
+//
+// Returned as null rather than a guess whenever a leg is missing/stale
+// or the token is outside the allowlist.
 
 import { formatUnits } from "viem";
 
@@ -51,42 +60,19 @@ function tapeUsdPrice(
   return null;
 }
 
-/** Highest-liquidity Base pair price from DexScreener (same source as the swap USD display). */
-async function dexScreenerUsdPrice(address: string): Promise<number | null> {
-  try {
-    const res = await fetch(`https://api.dexscreener.com/latest/dex/tokens/${address}`);
-    if (!res.ok) return null;
-    const body = (await res.json()) as { pairs?: { chainId?: string; priceUsd?: string; liquidity?: { usd?: number } }[] };
-    let best: { usd: number; liquidity: number } | null = null;
-    for (const pair of body.pairs ?? []) {
-      if (pair.chainId !== "base") continue;
-      const usd = Number(pair.priceUsd);
-      const liquidity = Number(pair.liquidity?.usd ?? 0);
-      if (!Number.isFinite(usd) || usd <= 0) continue;
-      if (!best || liquidity > best.liquidity) best = { usd, liquidity };
-    }
-    return best?.usd ?? null;
-  } catch {
-    return null;
-  }
-}
-
-async function referenceUsdPrice(address: string): Promise<number | null> {
-  if (findBasePair(address)) {
-    const snapshot = await getTapeSnapshot().catch(() => null);
-    const tape = tapeUsdPrice(snapshot, address);
-    if (tape !== null) return tape;
-  }
-  return dexScreenerUsdPrice(address);
-}
-
 export async function estimateSwapPriceImpactBps(input: {
   fromAddress: string;
   toAddress: string;
   amounts: LegAmounts;
 }): Promise<number | null> {
-  const fromUsd = await referenceUsdPrice(input.fromAddress);
-  const toUsd = await referenceUsdPrice(input.toAddress);
+  // Only allowlisted assets have a trusted reference price.
+  if (!findBasePair(input.fromAddress) || !findBasePair(input.toAddress)) return null;
+
+  const snapshot = await getTapeSnapshot().catch(() => null);
+  if (!snapshot) return null;
+
+  const fromUsd = tapeUsdPrice(snapshot, input.fromAddress);
+  const toUsd = tapeUsdPrice(snapshot, input.toAddress);
   if (fromUsd === null || toUsd === null) return null;
 
   const fromHuman = humanAmount(input.amounts.fromAmount, input.amounts.fromDecimals);
@@ -101,6 +87,8 @@ export async function estimateSwapPriceImpactBps(input: {
 
   const impactBps = ((mid - execution) / mid) * 10_000;
   if (!Number.isFinite(impactBps)) return null;
+  // Clamp absurd values (a mispriced pool should read as "very bad", not
+  // as a number that would overflow the UI).
   return Math.max(-100_000, Math.min(100_000, Math.round(impactBps)));
 }
 
